@@ -4,9 +4,12 @@
 import { ECONOMY, GOALS, KINDS, MACHINE, PLAYER_HP, TEAMS, WEAPONS, WORLD } from '../config.js'
 import { BASES, worldX, worldZ } from './layout.js'
 import { STAGE } from './director.js'
+import { botBase, buildCauldron, clearBase, guideStage, isGuide, levelOf, loadBase, onCauldronPad, packBase, usedCapacity } from './base.js'
 import { LIFE } from '../config.js'
 
 export const BOT_NAMES = ['Sir Stumble', ...TEAMS.slice(1).map((t) => t.name)]
+// The steps before a player's base is up and running.
+const OPENING = new Set([STAGE.PAD, STAGE.BUILD, STAGE.CLONE])
 const count = (v) => (Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 1e12) : 0)
 
 export class MpDirector {
@@ -17,6 +20,15 @@ export class MpDirector {
     this.seats = TEAMS.map(() => null)
     sim.director = this
     for (let i = 0; i < TEAMS.length; i++) this.bot(i)
+  }
+
+  // Base purchases open once the first clone is out.
+  open(i) {
+    return !this.seats[i] || !OPENING.has(this.seats[i].stage)
+  }
+  // The best level among the players here: what bots measure themselves by.
+  playerLevel() {
+    return this.seats.reduce((n, s, i) => (s ? Math.max(n, this.sim.teams[i].level) : n), 0)
   }
 
   openGate(i) {
@@ -45,8 +57,8 @@ export class MpDirector {
     this.seats[i] = null
     this.resetTeam(i, false)
     Object.assign(sim.teams[i], { name: BOT_NAMES[i], cash: 0, kills: 0 })
-    sim.finishBuild(i)
-    Object.assign(sim.machines[i], { progress: 0.4, hold: false, fast: false })
+    botBase(sim, i, this.playerLevel())
+    for (const m of sim.machines[i]) m.progress = 0.4
     this.openGate(i)
   }
 
@@ -56,7 +68,7 @@ export class MpDirector {
     const h = this.resetTeam(i, true)
     const built = !!save?.tutorialDone
     const s = {
-      stage: built ? STAGE.GOALS : STAGE.PAD,
+      stage: STAGE.PAD,
       stageT: 0,
       goal: count(save?.goal),
       goalKills: count(save?.goalKills),
@@ -69,11 +81,14 @@ export class MpDirector {
     this.seats[i] = s
     Object.assign(sim.teams[i], { name, cash: built ? count(save.cash) : ECONOMY.startCash, kills: count(save?.kills) })
     h.weapon = WEAPONS[save?.weapon] ? save.weapon : 'longsword'
-    const m = sim.machines[i]
     if (built) {
-      sim.finishBuild(i)
-      Object.assign(m, { progress: 0.5, hold: false, fast: true })
-    } else Object.assign(m, { built: false, solid: false, buildT: -1, progress: 0, hold: true, fast: false })
+      loadBase(sim, i, save)
+      for (const m of sim.machines[i]) Object.assign(m, { progress: 0.5, fast: true })
+      s.stage = guideStage(sim, i) || STAGE.GOALS
+    } else {
+      clearBase(sim, i)
+      sim.machines[i][0].hold = true
+    }
     this.openGate(i)
     return h
   }
@@ -93,7 +108,7 @@ export class MpDirector {
     const s = this.seats[i]
     const t = this.sim.teams[i]
     const h = this.sim.fighters[t.hero]
-    return { v: 1, tutorialDone: s.stage === STAGE.GOALS || this.sim.machines[i].built, cash: t.cash, kills: t.kills, goal: s.goal, goalKills: s.goalKills, weapon: h.weapon }
+    return { v: 2, tutorialDone: this.sim.machines[i][0].built, cash: t.cash, kills: t.kills, goal: s.goal, goalKills: s.goalKills, weapon: h.weapon, ...packBase(this.sim, i) }
   }
 
   update(dt) {
@@ -107,7 +122,7 @@ export class MpDirector {
         sim.priv(i, { type: 'streak', v: 1 })
       }
       if (s.multiT > 0 && (s.multiT -= dt) <= 0) s.multi = 0
-      const m = sim.machines[i]
+      const m = sim.machines[i][0]
       const p = sim.fighters[sim.teams[i].hero]
       const b = BASES[i]
       if (s.stage === STAGE.PAD) {
@@ -116,16 +131,20 @@ export class MpDirector {
           this.setStage(s, STAGE.BUILD)
         }
       } else if (s.stage === STAGE.BUILD) {
-        if (m.built && s.stageT > m.type.buildAnim + 0.5) {
+        if (m.built && s.stageT > MACHINE.buildAnim + 0.5) {
           m.hold = false
           m.fast = true
           this.setStage(s, STAGE.CLONE)
         }
       } else if (s.stage === STAGE.CLONE && sim.cloneCount(i) >= 1) {
         m.fast = false
-        this.setStage(s, STAGE.GOALS)
+        this.setStage(s, guideStage(sim, i) || STAGE.GOALS)
+      } else if (isGuide(s.stage)) {
+        if (onCauldronPad(p, 0.4)) buildCauldron(sim, i)
+        const next = guideStage(sim, i) || STAGE.GOALS
+        if (next !== s.stage) this.setStage(s, next)
       }
-      if (s.stage === STAGE.GOALS && m.fast && sim.cloneCount(i) >= MACHINE.capacity) m.fast = false
+      if (this.open(i) && m.fast && usedCapacity(sim, i) >= sim.teams[i].capacity) for (const q of sim.machines[i]) q.fast = false
     }
   }
   setStage(s, stage) {
@@ -139,8 +158,9 @@ export class MpDirector {
     const tm = sim.teams[team]
     const s = this.seats[team]
     if (byHero) tm.kills++
+    const bonus = levelOf(tm).killBonus
     if (!s) {
-      tm.cash += byHero ? ECONOMY.heroKill : ECONOMY.cloneKill
+      tm.cash += (byHero ? ECONOMY.heroKill : ECONOMY.cloneKill) + bonus
       return
     }
     if (byHero) s.earned.kills++
@@ -151,18 +171,18 @@ export class MpDirector {
       return c
     }
     if (!byHero) {
-      sim.priv(team, { type: 'cash', a: t.id, x: t.x, y: 1, z: t.z, v: gain(ECONOMY.cloneKill), flag: false })
+      sim.priv(team, { type: 'cash', a: t.id, x: t.x, y: 1, z: t.z, v: gain(ECONOMY.cloneKill + bonus), flag: false })
       return
     }
     s.streak = s.streakT > 0 ? Math.min(ECONOMY.streakMax, s.streak + ECONOMY.streakStep) : 1
     s.streakT = ECONOMY.streakWindow
     s.multi++
     s.multiT = ECONOMY.multiKillWindow
-    const cash = gain((ECONOMY.heroKill + (finished ? ECONOMY.finishBonus : 0)) * s.streak)
+    const cash = gain((ECONOMY.heroKill + (finished ? ECONOMY.finishBonus : 0)) * s.streak + bonus)
     sim.priv(team, { type: 'multi', v: s.multi })
     sim.priv(team, { type: 'streak', v: s.streak })
     sim.priv(team, { type: 'cash', a: t.id, x: t.x, y: 1, z: t.z, v: cash, flag: true })
-    if (s.stage !== STAGE.GOALS) return
+    if (!this.open(team)) return
     s.goalKills++
     const g = GOALS[Math.min(s.goal, GOALS.length - 1)]
     if (s.goalKills < g.kills) return

@@ -1,5 +1,6 @@
 // One character: hero, clone or Brawler. Plain numbers only; slots are pooled by the sim.
 import { BODY, LIFE, SIM } from '../config.js'
+import { statsOf } from './base.js'
 
 export const ACT = { NONE: 0, ATTACK: 1, REVIVE: 2, KICK: 3, SPAWN: 4, GETUP: 5, VICTORY: 6 }
 
@@ -18,6 +19,11 @@ export class Fighter {
   reset(kind, team, x, z, yaw, hp) {
     this.kind = kind
     this.team = team
+    this.type = kind === 'clone' ? 'clone' : '' // clone type (config CLONE_TYPES)
+    this.mut = '' // mutation (config MUTATIONS)
+    this.stats = statsOf(kind, this.type)
+    this.machine = 0 // machine slot that built this clone
+    this.slowT = 0 // s of Frost slowness left
     this.look = 0
     this.player = false
     this.remote = false // moved by a client of the server room
@@ -97,6 +103,14 @@ export class Fighter {
     a.hurry = false
     a.avx = a.avz = 0
     a.slot = 0
+  }
+
+  // Makes this clone a Boxer, a Golden Sumo...
+  setType(type, mut = '') {
+    this.type = type
+    this.mut = mut
+    this.stats = statsOf(this.kind, type, mut)
+    this.radius = this.stats.radius
   }
 
   get standing() {

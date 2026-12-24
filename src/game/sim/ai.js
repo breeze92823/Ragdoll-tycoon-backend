@@ -1,12 +1,15 @@
 // AI controllers. Decisions run every few ticks (staggered); steering runs every tick and
 // only writes fighter.intent, exactly like the player's input does.
-import { AI, ATTACKS, GATE, LIFE, LIVES, SIM, WEAPONS, WORLD } from '../config.js'
+import { AI, ATTACKS, GATE, LIFE, LIVES, SIM, WORLD } from '../config.js'
 import { TAU, angleDiff } from '../core/math.js'
 import { BASES, localU, localV, regionOf, worldX, worldZ } from './layout.js'
 import { ACT } from './fighter.js'
+import { MAX_CAPACITY } from './base.js'
 import { clearBetween, nextWaypoint, reachable } from './nav.js'
 
 const MAXF = SIM.maxFighters
+// Room for every hero and a full army at every base comes first.
+const MAX_BRAWLERS = MAXF - WORLD.bases * (1 + MAX_CAPACITY)
 export const HERO_MODE = { MUSTER: 0, RAID: 1, RETREAT: 2 }
 const wp = { x: 0, z: 0 }
 const near = new Int16Array(MAXF)
@@ -59,7 +62,7 @@ export class AIController {
     if (this.brawlerT > 0) return
     let n = 0
     for (const f of sim.fighters) if (f.active && f.kind === 'brawler' && !f.tutorial) n++
-    if (n >= AI.brawlers) return
+    if (n >= Math.min(AI.brawlers, MAX_BRAWLERS)) return
     this.brawlerT = n < 3 ? 0.3 : AI.brawlerRespawn
     for (let tries = 0; tries < 8; tries++) {
       const a = sim.rng() * TAU
@@ -170,7 +173,7 @@ export class AIController {
     a.goalZ = z
     a.stop = stop
     a.sprint = sprint
-    a.hasGoal = nextWaypoint(f.x, f.z, x, z, this.sim.gates, wp)
+    a.hasGoal = nextWaypoint(f.x, f.z, x, z, this.sim.gates, wp, this.sim.blocks)
     a.wx = wp.x
     a.wz = wp.z
     return a.hasGoal
@@ -182,7 +185,7 @@ export class AIController {
     const dx = t.x - f.x
     const dz = t.z - f.z
     const d = Math.hypot(dx, dz) || 0.01
-    const reach = WEAPONS[f.weapon].reach + 0.1
+    const reach = sim.reachOf(f) + 0.1
     const clear = clearBetween(f.x, f.z, t.x, t.z, sim.gates)
     if (!a.token && a.cool <= 0 && this.attackers[t.id] < AI.maxAttackers && d < 7) {
       a.token = true
@@ -195,7 +198,7 @@ export class AIController {
     }
     if (a.token || d > 5) {
       // Aim for a spot at sword range on our own side of the target.
-      const keep = Math.min(d, 1.45)
+      const keep = Math.min(d, f.type ? 1.45 * Math.max(0.8, f.stats.reach) : 1.45)
       this.goal(f, t.x - (dx / d) * keep, t.z - (dz / d) * keep, 0.35, d > 7 && f.kind !== 'brawler')
       if (a.token && d < reach && clear && f.act === ACT.NONE && f.stun <= 0 && Math.abs(angleDiff(f.yaw, Math.atan2(dx, dz))) < 0.7) {
         f.intent.attack = true
@@ -365,15 +368,16 @@ export class AIController {
   reviveJob(f) {
     const { sim } = this
     if (f.stun > 0) return false
+    const medic = f.stats.revive > 1 // looks further, and goes even when somebody else already is
     let best = null
-    let bd = 13
+    let bd = medic ? 20 : 13
     for (const t of sim.fighters) {
       if (!t.active || t.state !== LIFE.DOWNED || t.team !== f.team || t === f) continue
       if (t.reviver >= 0 && t.reviver !== f.id) continue
       const d = Math.hypot(t.x - f.x, t.z - f.z) - (t.kind === 'hero' ? 4 : 0)
       if (d >= bd || t.downT < d / 5) continue
       if (!reachable(f.x, f.z, t.x, t.z, sim.gates)) continue
-      if (this.claimed(f, t)) continue
+      if (!medic && this.claimed(f, t)) continue
       bd = d
       best = t
     }

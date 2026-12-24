@@ -4,13 +4,15 @@ import type { ColyseusTestServer } from "@colyseus/testing";
 import type appConfig from "../src/app.config.js";
 import { ROOM_MAX_CLIENTS } from "../src/constants.js";
 import { __setPlayersForTest } from "../src/db.js";
+import { CLONE_TYPES } from "../src/game/config.js";
+import { BASES, worldX, worldZ } from "../src/game/sim/layout.js";
 import { decodeSnapshot, toServer } from "../src/game/sim/protocol.js";
 import { testServer } from "./server.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const listen = (c: any) => {
   const got: any = { snaps: [], priv: [] };
-  for (const type of ["welcome", "roster", "teams"]) c.onMessage(type, (m: any) => (got[type] = m));
+  for (const type of ["welcome", "roster", "teams", "base"]) c.onMessage(type, (m: any) => (got[type] = m));
   c.onMessage("priv", (m: any) => got.priv.push(m));
   c.onMessage("emote", (m: any) => (got.emote = m));
   c.onMessage("s", (m: Uint8Array) => got.snaps.push(m));
@@ -110,6 +112,74 @@ describe("battle room", () => {
       assert.ok(wiped);
       assert.strictEqual(docs.get("dev-kim").tutorialDone, false);
       assert.deepStrictEqual(docs.get("dev-kim").settings, { music: 0.2, sfx: 1, quality: "low" });
+    } finally {
+      __setPlayersForTest(null);
+    }
+  });
+
+  it("decides every base purchase itself and sends it to everyone", async () => {
+    const room: any = await colyseus.createRoom("ragdoll", {});
+    const a = await colyseus.connectTo(room, { save: { tutorialDone: true, cash: 100, clones: ["clone", "boxer"], machines: ["clone"], cauldron: true } });
+    const ga = listen(a);
+    const b = await colyseus.connectTo(room, {});
+    const gb = listen(b);
+    await sleep(200);
+    const team = room.sim.teams[0];
+    const hero = room.sim.fighters[team.hero];
+    const ask = async (type: string, m?: unknown) => {
+      ga.base = null;
+      a.send(type, m);
+      await sleep(90);
+      return ga.base;
+    };
+    assert.strictEqual(await ask("evolve"), null, "not from the other side of the base");
+    assert.strictEqual(team.level, 0);
+    hero.report = null;
+    hero.x = room.sim.fighters[team.hero].px = worldX(BASES[0], -8.5, -8.5);
+    hero.z = worldZ(BASES[0], -8.5, -8.5);
+    assert.deepStrictEqual(await ask("evolve"), { done: "evolved" });
+    assert.deepStrictEqual(await ask("evolve"), { refused: "cash" });
+    assert.strictEqual(team.level, 1);
+    assert.deepStrictEqual(await ask("buy", "tall"), { refused: "cash" });
+    assert.deepStrictEqual(await ask("buy", "medic"), { refused: "locked" });
+    assert.deepStrictEqual(await ask("buy", { type: "tall" }), { refused: "unknown" });
+    team.cash = CLONE_TYPES.tall.price + 1;
+    assert.deepStrictEqual(await ask("buy", "tall"), { done: "bought" });
+    assert.strictEqual(ga.teams.teams[0][0], 1);
+    assert.strictEqual(team.owned, ga.teams.me.owned);
+    assert.deepStrictEqual(await ask("assign", { slot: 2, type: "tall" }), { refused: "locked" });
+    assert.deepStrictEqual(await ask("assign", { slot: 0, type: "sumo" }), { refused: "unowned" });
+    assert.deepStrictEqual(await ask("assign", null), { refused: "unknown" });
+    assert.deepStrictEqual(await ask("assign", { slot: 0, type: "boxer" }), { done: "assigned" });
+    await sleep(120);
+    // Seen by the other player, whose own base is base 0: the first seat's is their base 4.
+    const snap = decodeSnapshot(gb.snaps.at(-1), 1);
+    assert.deepStrictEqual(snap.bases[4], { level: 1, cauldron: true });
+    assert.deepStrictEqual(snap.machines[4].map((m: any) => m.type), ["boxer", "tall", ""]);
+  });
+
+  it("saves the base, and loads saves from before bases existed", async () => {
+    const old = { _id: "dev-old", tutorialDone: true, cash: 640, kills: 33, goal: 1, goalKills: 4, weapon: "katana" };
+    const docs = new Map<string, any>([["dev-old", old]]);
+    __setPlayersForTest({
+      findOne: async (q: any) => docs.get(q._id) ?? null,
+      updateOne: async (q: any, u: any) => void docs.set(q._id, { ...docs.get(q._id), ...u.$set }),
+    } as any);
+    try {
+      const room: any = await colyseus.createRoom("ragdoll", {});
+      const a = await colyseus.connectTo(room, { devId: "dev-old" });
+      const g = listen(a);
+      await sleep(400);
+      assert.deepStrictEqual(g.teams.teams[0], [640, 33]);
+      assert.strictEqual(g.teams.me.stage, "cauldron");
+      a.send("buy", "boxer");
+      await sleep(100);
+      room.sim.teams[0].cauldron = true;
+      await a.leave();
+      await sleep(200);
+      const saved = docs.get("dev-old");
+      for (const k of ["cash", "kills", "goal", "goalKills", "weapon"] as const) assert.strictEqual(saved[k], old[k], k);
+      assert.deepStrictEqual([saved.baseLevel, saved.clones, saved.machines, saved.cauldron], [0, ["clone", "boxer"], ["clone", "", ""], true]);
     } finally {
       __setPlayersForTest(null);
     }

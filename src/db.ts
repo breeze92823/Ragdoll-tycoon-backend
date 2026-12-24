@@ -11,6 +11,10 @@ export interface PlayerDoc {
   goal?: number;
   goalKills?: number;
   weapon?: string;
+  baseLevel?: number;
+  clones?: string[]; // owned clone types
+  machines?: string[]; // clone type in each machine, "" = none
+  cauldron?: boolean;
   playtime?: number;
   videoProgress?: number;
   settings?: Record<string, number | string | boolean>;

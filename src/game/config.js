@@ -27,6 +27,10 @@ export const WORLD = {
   centreRadius: 22, // open battlefield
   pad: { u: 0, v: -7.2, r: 1.25 },
   machine: { u: 0, v: -9.6, r: 1.45 },
+  // One spot per Clone Machine slot, clear of the gate, spawn, chest, board and cauldron.
+  machines: [{ u: 0, v: -9.6 }, { u: 5.2, v: -9.6 }, { u: -5.2, v: -9.6 }],
+  teamPad: { dv: 3.15, half: 1.05 }, // the TEAM pad in front of each machine
+  cauldron: { u: -10.9, v: 2.4, r: 1.5, stirrer: 1.9, padU: -7.7, padV: 2.4, padR: 1.15 },
   chest: { u: 11.5, v: 11.4, r: 1.05 },
   board: { u: -11.05, v: -11.05, half: 2.75 }, // stands diagonally across a back corner
   playerSpawn: { u: 0, v: -0.4 },
@@ -113,11 +117,41 @@ export const LIVES = {
   kickSpeed: 11,
 }
 
-// --- Clone Machine (data-driven for later phases) ------------------------------------------
-export const CLONE_TYPES = { clone: { name: 'Clone', kind: 'clone', capacity: 1, buildTime: 7 } }
-export const MACHINES = { basic: { name: 'Clone Machine', price: 0, type: 'clone', buildAnim: 2.7 } }
-export const MACHINE = { capacity: 3, firstCloneTime: 2.6, stepOut: 0.55, protect: 0.8 }
-export const UPGRADES = { capacity: { name: 'CLONE CAPACITY', locked: true, levels: [3], prices: [] } }
+// --- Clone types -------------------------------------------------------------------------------
+// Fighting stats are multiples of the plain clone's (KINDS.clone with a longsword). `w` and `h` are
+// body width and height. arc narrows the swing (punches, thrusts). style picks the attack pose.
+export const CLONE_TYPES = {
+  clone: { name: 'Clone', price: 0, capacity: 1, buildTime: 7, hp: 1, damage: 1, speed: 1, reach: 1, attack: 1, knock: 1, w: 1, h: 1, color: '#f4f6ff', role: 'Balanced' },
+  boxer: { name: 'Boxer', price: 0, capacity: 1, buildTime: 8, hp: 1.2, damage: 0.72, speed: 1.06, reach: 0.74, attack: 1.65, knock: 0.7, arc: 0.4, w: 1, h: 1, style: 'punch', color: '#ff4b4b', role: 'Fast punches' },
+  tall: { name: 'Tall', price: 475, capacity: 1, buildTime: 10, hp: 1.25, damage: 1.15, speed: 1, reach: 1.32, attack: 0.95, knock: 1.1, w: 0.92, h: 1.3, color: '#4aa8ff', role: 'Long reach' },
+  sumo: { name: 'Sumo', price: 650, capacity: 2, buildTime: 16, hp: 3.1, damage: 1.5, speed: 0.74, reach: 0.95, attack: 0.8, knock: 2.6, arc: 0.6, w: 1.28, h: 1.06, style: 'punch', color: '#ffc85a', role: 'Heavy tank' },
+  spearman: { name: 'Spearman', price: 900, capacity: 1, buildTime: 11, hp: 0.75, damage: 1.45, speed: 1.02, reach: 1.62, attack: 1, knock: 0.9, arc: 0.22, w: 1, h: 1, style: 'thrust', color: '#d9a05b', role: 'Longest reach' },
+  dwarf: { name: 'Dwarf', price: 1200, capacity: 1, buildTime: 13, hp: 1.15, damage: 1.7, speed: 1.24, reach: 0.95, attack: 1.12, knock: 1.4, w: 0.98, h: 0.7, color: '#ff9a3d', role: 'Small and fierce' },
+  medic: { name: 'Medic', price: 2000, capacity: 1, buildTime: 13, hp: 1.35, damage: 0.45, speed: 1.12, reach: 0.9, attack: 1, knock: 0.6, revive: 2.2, w: 1, h: 1, color: '#7be08a', role: 'Fast revives' },
+}
+// Rolled when a machine finishes a clone at a base with a cauldron. `share`: part of all mutations.
+export const MUTATIONS = {
+  giant: { name: 'Giant', share: 50, size: 1.35, hp: 1.8, damage: 1.15, speed: 0.85, color: '#8dff6a' },
+  frost: { name: 'Frost', share: 25, slow: 1.4, color: '#7fdcff' }, // slow: seconds its hits slow an enemy
+  shadow: { name: 'Shadow', share: 18, speed: 1.28, attack: 1.3, color: '#a45cff' },
+  golden: { name: 'Golden', share: 7, hp: 1.7, damage: 1.6, color: '#ffd23a' },
+}
+export const FROST_SLOW = { clone: 0.55, brawler: 0.55, hero: 0.75 }
+
+// --- Base levels: one row per level --------------------------------------------------------------
+// cost: cash to reach this level. capacity: shared by all machines of the base. unlocks: clone types.
+// killBonus: extra cash per kill. look: how the base is built (view/baselook.js); wall: its height;
+// tower: radius of solid corner towers.
+// A new level is a new row. More than three machines also need a spot in WORLD.machines.
+export const BASE_LEVELS = [
+  { name: 'Camp', cost: 0, machines: 1, capacity: 3, unlocks: ['clone', 'boxer'], killBonus: 0, mutation: 0.05, look: 'camp', wall: 1.35 },
+  { name: 'Outpost', cost: 0, machines: 2, capacity: 3, unlocks: ['tall', 'sumo'], killBonus: 5, mutation: 0.05, look: 'outpost', wall: 1.75 },
+  { name: 'Fort', cost: 20000, machines: 3, capacity: 4, unlocks: ['spearman', 'dwarf'], killBonus: 10, mutation: 0.1, look: 'fort', wall: 1.95 },
+  { name: 'Fortress', cost: 65000, machines: 3, capacity: 5, unlocks: ['medic'], killBonus: 15, mutation: 0.15, look: 'fortress', wall: 2.15, tower: 0.75 },
+]
+export const MACHINE = { buildAnim: 2.7, firstCloneTime: 2.6, stepOut: 0.55, protect: 0.8 }
+// Bots sit around the best player's level: one entry per base.
+export const BOT_LEVELS = [0, 0, 1, -1, 1]
 
 // --- Gate ---------------------------------------------------------------------------------
 export const GATE = { time: 0.75, range: 3.6, pushSpeed: 3.2, solidAbove: 0.55 }

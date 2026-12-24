@@ -7,6 +7,7 @@ import { getPlayers, type PlayerDoc } from "../db.js";
 import { knobs, report, startPlatform, verifyAd, verifyToken, type Report } from "../bloxity.js";
 import { AI, SIM, WORLD } from "../game/config.js";
 import { Sim } from "../game/sim/sim.js";
+import { assignClone, buyClone, evolve, nearBoard } from "../game/sim/base.js";
 import { BOT_NAMES, MpDirector } from "../game/sim/mpdirector.js";
 import { copyEvent, encodeSnapshot } from "../game/sim/protocol.js";
 
@@ -90,6 +91,19 @@ export class BattleRoom extends Room {
     gate: (client: Client) => {
       const h = this.hero(client);
       if (h) this.sim.useGate(h);
+    },
+    // Base purchases. The rules (cash, level, ownership, slot) live in game/sim/base.js.
+    evolve: (client: Client) => {
+      const h = this.hero(client);
+      if (h && nearBoard(h, 9)) this.answer(client, "evolved", evolve(this.sim, h.team));
+    },
+    buy: (client: Client, type: unknown) => {
+      const h = this.hero(client);
+      if (h) this.answer(client, "bought", buyClone(this.sim, h.team, type as string));
+    },
+    assign: (client: Client, m: any) => {
+      const h = this.hero(client);
+      if (h) this.answer(client, "assigned", assignClone(this.sim, h.team, m?.slot, m?.type));
     },
     home: (client: Client) => {
       const h = this.hero(client);
@@ -182,6 +196,12 @@ export class BattleRoom extends Room {
     return s?.ready ? this.sim.fighters[this.sim.teams[s.seat].hero] : null;
   }
 
+  // Tells a player how their purchase went, with the new cash and clones at once.
+  private answer(client: Client, done: string, refused: string) {
+    client.send("base", refused ? { refused } : { done });
+    if (!refused) this.sendTeams(client);
+  }
+
   private advance(ms: number) {
     const { sim } = this;
     this.acc = Math.min(this.acc + ms / 1000, SIM.step * 8);
@@ -207,13 +227,13 @@ export class BattleRoom extends Room {
     return this.clients.find((c) => this.sessions.get(c.sessionId)?.seat === seat);
   }
 
-  private sendTeams() {
+  private sendTeams(only?: Client) {
     const teams = this.sim.teams.map((t: any) => [t.cash, t.kills]);
-    for (const c of this.clients) {
+    for (const c of only ? [only] : this.clients) {
       const s = this.sessions.get(c.sessionId);
       if (!s?.ready) continue;
       const me = this.mp.seats[s.seat];
-      c.send("teams", { teams, me: { stage: me.stage, goal: me.goal, goalKills: me.goalKills } });
+      c.send("teams", { teams, me: { stage: me.stage, goal: me.goal, goalKills: me.goalKills, owned: this.sim.teams[s.seat].owned } });
     }
   }
 

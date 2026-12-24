@@ -34,7 +34,7 @@ const GATE_SEG = [-G, D, G, D]
 
 // Moves a fighter out of every solid it touches. `prevX/Z` is where it was before the step:
 // changing region is only legal through a doorway whose gate is not solid.
-export function collide(f, prevX, prevZ, gates, machines, dt) {
+export function collide(f, prevX, prevZ, gates, blocks, dt) {
   const soft = GATE.pushSpeed * dt
   const b = nearestBase(f.x, f.z)
   pu = localU(b, f.x, f.z)
@@ -47,7 +47,7 @@ export function collide(f, prevX, prevZ, gates, machines, dt) {
     for (let i = 0; i < FENCES.length; i++) hit = pushSegment(FENCES[i], WORLD.fenceThick, 9) || hit
     if (gate.solid) hit = pushSegment(GATE_SEG, WORLD.fenceThick, gate.latched ? 9 : soft) || hit
     else for (let i = 0; i < 4; i++) hit = pushCircle(LEAF_CIRCLES[i][0], LEAF_CIRCLES[i][1], LEAF_CIRCLES[i][2], soft * 2) || hit
-    if (machines[b.index].solid) hit = pushCircle(WORLD.machine.u, WORLD.machine.v, WORLD.machine.r, soft * 2) || hit
+    for (const q of blocks[b.index]) hit = pushCircle(q.u, q.v, q.r, soft * 2) || hit
     hit = pushCircle(WORLD.chest.u, WORLD.chest.v, WORLD.chest.r, 9) || hit
     hit = pushSegment(BOARD_SEG, 0.3, 9) || hit
     const wasIn = Math.abs(u0) < W && Math.abs(v0) < D
@@ -156,7 +156,8 @@ function outsideStep(x, z, tx, tz, out) {
 }
 
 // Writes the next point to walk toward into `out`; false when a closed gate blocks the way.
-export function nextWaypoint(x, z, tx, tz, gates, out) {
+// `blocks` are the solid things in each base (see refreshBlocks in base.js).
+export function nextWaypoint(x, z, tx, tz, gates, out, blocks) {
   const rf = regionOf(x, z)
   const rt = regionOf(tx, tz)
   if (rf === rt) {
@@ -164,7 +165,7 @@ export function nextWaypoint(x, z, tx, tz, gates, out) {
     else {
       out.x = tx
       out.z = tz
-      aroundMachine(BASES[rf], x, z, tx, tz, out)
+      around(blocks?.[rf], BASES[rf], x, z, tx, tz, out)
     }
     return true
   }
@@ -181,7 +182,7 @@ export function nextWaypoint(x, z, tx, tz, gates, out) {
       const au = Math.max(-1.2, Math.min(1.2, u))
       out.x = worldX(b, au, D - 2.2)
       out.z = worldZ(b, au, D - 2.2)
-      aroundMachine(b, x, z, out.x, out.z, out)
+      around(blocks?.[rf], b, x, z, out.x, out.z, out)
     }
     return true
   }
@@ -196,24 +197,30 @@ export function nextWaypoint(x, z, tx, tz, gates, out) {
   return true
 }
 
-// Skirts the Clone Machine when it stands on the straight line.
-function aroundMachine(b, x, z, tx, tz, out) {
-  const mx = worldX(b, WORLD.machine.u, WORLD.machine.v)
-  const mz = worldZ(b, WORLD.machine.u, WORLD.machine.v)
+// Skirts the first solid thing (machine, cauldron) that stands on the straight line.
+function around(blocks, b, x, z, tx, tz, out) {
+  if (!blocks) return
   const dx = tx - x
   const dz = tz - z
   const len2 = dx * dx + dz * dz
   if (len2 < 0.01) return
-  const t = ((mx - x) * dx + (mz - z) * dz) / len2
-  if (t <= 0 || t >= 1) return
-  const ox = x + dx * t - mx
-  const oz = z + dz * t - mz
-  const d = Math.hypot(ox, oz)
-  const clear = WORLD.machine.r + BODY.radius + 0.35
-  if (d >= clear) return
   const len = Math.sqrt(len2)
-  let nx = d > 0.05 ? ox / d : -dz / len
-  let nz = d > 0.05 ? oz / d : dx / len
-  out.x = mx + nx * (clear + 0.3)
-  out.z = mz + nz * (clear + 0.3)
+  let first = 1
+  for (const q of blocks) {
+    if (q.wall) continue
+    const mx = worldX(b, q.u, q.v)
+    const mz = worldZ(b, q.u, q.v)
+    const t = ((mx - x) * dx + (mz - z) * dz) / len2
+    if (t <= 0 || t >= first) continue
+    const ox = x + dx * t - mx
+    const oz = z + dz * t - mz
+    const d = Math.hypot(ox, oz)
+    const clear = q.r + BODY.radius + 0.35
+    if (d >= clear) continue
+    first = t
+    const nx = d > 0.05 ? ox / d : -dz / len
+    const nz = d > 0.05 ? oz / d : dx / len
+    out.x = mx + nx * (clear + 0.3)
+    out.z = mz + nz * (clear + 0.3)
+  }
 }

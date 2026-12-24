@@ -2,6 +2,7 @@
 // snapshot per tick of the network: every fighter, the gates and machines, and the events since
 // the last one. About 1.2 KB with a full map.
 import { SIM } from '../config.js'
+import { MUT_KEYS, SLOTS, TYPE_KEYS } from './base.js'
 
 export const NET_RATE = 20 // snapshots and pose reports per second
 export const ROOM_SIZE = 5
@@ -9,12 +10,12 @@ export const ROOM_NAME = 'ragdoll'
 
 export const EVENT_TYPES = [
   'gateOpen', 'gateClose', 'gateLatch', 'buildStart', 'buildDone', 'cloneOut', 'brawlerIn', 'jump', 'land', 'windup', 'swing', 'blocked',
-  'hit', 'injured', 'limb', 'down', 'death', 'respawn', 'home', 'reviveStart', 'reviveStop', 'revived', 'kick',
+  'hit', 'injured', 'limb', 'down', 'death', 'respawn', 'home', 'reviveStart', 'reviveStop', 'revived', 'kick', 'evolve', 'brew',
 ]
 const EVENT_ID = Object.fromEntries(EVENT_TYPES.map((t, i) => [t, i]))
 export const KIND_NAMES = ['hero', 'clone', 'brawler']
 export const WEAPON_IDS = ['longsword', 'katana', 'club']
-const TEAM_EVENTS = new Set(['gateOpen', 'gateClose', 'gateLatch', 'buildStart', 'buildDone', 'cloneOut']) // v is a team
+const TEAM_EVENTS = new Set(['gateOpen', 'gateClose', 'gateLatch', 'buildStart', 'buildDone', 'cloneOut', 'evolve', 'brew']) // v is a team
 
 const TAU = Math.PI * 2
 const wrap = (a) => a - Math.round(a / TAU) * TAU
@@ -45,11 +46,16 @@ export function encodeSnapshot(sim, events) {
     B((g.want ? 1 : 0) | (g.solid ? 2 : 0) | (g.latched ? 4 : 0) | (g.locked ? 8 : 0))
     B(u8(g.p * 255))
   }
-  for (const m of sim.machines) {
-    B((m.built ? 1 : 0) | (m.solid ? 2 : 0) | (m.buildT >= 0 ? 4 : 0))
-    B(u8(m.buildT * 50))
-    B(u8(m.progress * 255))
-  }
+  // Bases: level and cauldron, then a byte per machine slot, and its progress once it stands.
+  sim.teams.forEach((t, i) => {
+    B(t.level | (t.cauldron ? 128 : 0))
+    for (const m of sim.machines[i]) {
+      const building = m.buildT >= 0
+      B((m.built ? 1 : 0) | (m.solid ? 2 : 0) | (building ? 4 : 0) | ((TYPE_KEYS.indexOf(m.type) + 1) << 3))
+      if (building) B(u8(m.buildT * 50))
+      else if (m.built) B(u8(m.progress * 255))
+    }
+  })
   const countAt = o++
   let n = 0
   for (const f of sim.fighters) {
@@ -59,7 +65,8 @@ export function encodeSnapshot(sim, events) {
     W(f.uid & 0xffff)
     B(KIND_NAMES.indexOf(f.kind))
     C(f.team)
-    B((f.grounded ? 1 : 0) | (f.sprinting ? 2 : 0) | (f.tutorial ? 4 : 0) | (f.player ? 8 : 0) | (f.ai.target >= 0 ? 16 : 0) | (f.intent.useFace ? 32 : 0) | (Math.hypot(f.kx, f.kz) > 2.5 ? 64 : 0))
+    B((f.grounded ? 1 : 0) | (f.sprinting ? 2 : 0) | (f.tutorial ? 4 : 0) | (f.player ? 8 : 0) | (f.ai.target >= 0 ? 16 : 0) | (f.intent.useFace ? 32 : 0) | (Math.hypot(f.kx, f.kz) > 2.5 ? 64 : 0) | (f.slowT > 0 ? 128 : 0))
+    if (f.kind === 'clone') B(TYPE_KEYS.indexOf(f.type) | ((MUT_KEYS.indexOf(f.mut) + 1) << 5))
     S(f.x * 100)
     S(f.z * 100)
     S(f.y * 100)
@@ -139,16 +146,20 @@ export function decodeSnapshot(data, seat) {
   const c = Math.cos(turn)
   const s = Math.sin(turn)
   const team = (t) => (t < 0 ? t : (t - seat + ROOM_SIZE) % ROOM_SIZE)
-  const snap = { time: view.getFloat64(0), gates: [], machines: [], fighters: new Array(SIM.maxFighters), events: [] }
+  const snap = { time: view.getFloat64(0), gates: [], bases: [], machines: [], fighters: new Array(SIM.maxFighters), events: [] }
   o = 8
   for (let i = 0; i < ROOM_SIZE; i++) {
     const bits = B()
     snap.gates[team(i)] = { want: !!(bits & 1), solid: !!(bits & 2), latched: !!(bits & 4), locked: !!(bits & 8), p: B() / 255 }
   }
   for (let i = 0; i < ROOM_SIZE; i++) {
-    const bits = B()
-    const buildT = B() / 50
-    snap.machines[team(i)] = { built: !!(bits & 1), solid: !!(bits & 2), buildT: bits & 4 ? buildT : -1, progress: B() / 255 }
+    const base = B()
+    snap.bases[team(i)] = { level: base & 127, cauldron: base > 127 }
+    snap.machines[team(i)] = Array.from({ length: SLOTS }, () => {
+      const bits = B()
+      const v = bits & 5 ? B() : 0
+      return { built: !!(bits & 1), solid: !!(bits & 2), type: TYPE_KEYS[(bits >> 3) - 1] ?? '', buildT: bits & 4 ? v / 50 : -1, progress: bits & 4 ? 0 : v / 255 }
+    })
   }
   for (let n = B(); n > 0; n--) {
     const id = swapSlot(B(), seat)
@@ -161,6 +172,10 @@ export function decodeSnapshot(data, seat) {
     f.targeting = !!(bits & 16)
     f.useFace = !!(bits & 32)
     f.tumbling = !!(bits & 64)
+    f.slowed = !!(bits & 128)
+    const kit = f.kind === 'clone' ? B() : 0
+    f.type = f.kind === 'clone' ? TYPE_KEYS[kit & 31] : ''
+    f.mut = MUT_KEYS[(kit >> 5) - 1] ?? ''
     const x = S() / 100
     const z = S() / 100
     f.x = x * c - z * s
