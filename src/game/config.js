@@ -153,6 +153,12 @@ export const MACHINE = { buildAnim: 2.7, firstCloneTime: 2.6, stepOut: 0.55, pro
 // Bots sit around the best player's level: one entry per base.
 export const BOT_LEVELS = [0, 0, 1, -1, 1]
 
+// --- Newcomer Shield (server rooms) ---
+// From joining until the first clone is out, plus `grace` seconds, a player cannot be hurt inside
+// their own base. Once per join; leaving the base or attacking someone ends it.
+export const NEWCOMER = { grace: 5, hold: 0.8 } // hold: s of protection kept topped up (AI skips targets above 0.6)
+export const SHIELD = { NONE: 0, WAITING: 1, GRACE: 2 }
+
 // --- Gate ---------------------------------------------------------------------------------
 export const GATE = { time: 0.75, range: 3.6, pushSpeed: 3.2, solidAbove: 0.55 }
 

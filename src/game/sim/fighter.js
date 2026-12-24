@@ -58,6 +58,7 @@ export class Fighter {
     this.hurtT = 9 // s since last hurt
     this.hurtDir = 0
     this.protect = 0
+    this.shield = 0 // Newcomer Shield (config SHIELD), kept by the room's director
     this.armLost = 0 // 0 none, 1 left, 2 right
     this.legLost = 0
     this.downT = 0

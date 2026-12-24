@@ -76,6 +76,24 @@ describe("battle room", () => {
     assert.ok(Math.hypot(x - h.x, z - h.z) < 0.05, "local position maps back onto the server's");
   });
 
+  it("shields a newcomer at home and tells everyone, until they leave", async () => {
+    const room: any = await colyseus.createRoom("ragdoll", {});
+    const a = await colyseus.connectTo(room, {});
+    const ga = listen(a);
+    const b = await colyseus.connectTo(room, {});
+    const gb = listen(b);
+    await sleep(300);
+    const h = room.sim.fighters[room.sim.teams[0].hero];
+    const seen = () => decodeSnapshot(gb.snaps.at(-1), 1).fighters.find((f: any) => f?.kind === "hero" && f.team === 4).shield;
+    assert.strictEqual(seen(), 1, "the other player sees it");
+    h.report = null;
+    h.x = h.px = worldX(BASES[0], 0, 20);
+    h.z = h.pz = worldZ(BASES[0], 0, 20);
+    await sleep(250);
+    assert.strictEqual(seen(), 0);
+    assert.deepStrictEqual(ga.priv.filter((e: any) => e.type === "shield"), [{ type: "shield", text: "left" }]);
+  });
+
   it("hands a base back to a bot when its player leaves, and relays emotes", async () => {
     const room: any = await colyseus.createRoom("ragdoll", {});
     const a = await colyseus.connectTo(room, {});

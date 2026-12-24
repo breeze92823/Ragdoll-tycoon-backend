@@ -76,7 +76,7 @@ export function encodeSnapshot(sim, events) {
     S(f.vy * 100)
     W(f.hp * 10)
     W(f.maxHp * 10)
-    B(f.state)
+    B(f.state | (f.shield << 4))
     B(f.act)
     W(f.actT * 1000)
     B(f.attack)
@@ -189,7 +189,9 @@ export function decodeSnapshot(data, seat) {
     f.vy = S() / 100
     f.hp = W() / 10
     f.maxHp = W() / 10
-    f.state = B()
+    const life = B()
+    f.state = life & 15
+    f.shield = life >> 4
     f.act = B()
     f.actT = W() / 1000
     f.attack = B()

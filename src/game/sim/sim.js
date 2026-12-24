@@ -618,6 +618,7 @@ export class Sim {
 
   // All damage goes through here.
   damage(att, t, dmg, dx, dz, knock, heavy) {
+    if (att.shield) this.director.endShield(att.team, 'attack')
     if (t.protect > 0) {
       this.emit('blocked', t, att, t.x, 1.1, t.z)
       return
@@ -818,6 +819,7 @@ export class Sim {
     const dz = Math.cos(f.yaw)
     this.emit('kick', f, t, f.x + dx, 0.4, f.z + dz, dx, dz)
     if (!t) return
+    if (f.shield) this.director.endShield(f.team, 'attack')
     t.kx = dx * LIVES.kickSpeed
     t.kz = dz * LIVES.kickSpeed
     if (t.reviver >= 0) this.stopRevive(this.fighters[t.reviver])

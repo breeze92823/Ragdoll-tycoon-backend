@@ -1,8 +1,8 @@
 // The rules around the fighting in a shared room (server only). Five bases, one seat each: a seat
 // is a player or a bot, and a player may take over or hand back a base at any moment. Rewards and
 // goals are the single-player ones (director.js), kept per seat.
-import { ECONOMY, GOALS, KINDS, MACHINE, PLAYER_HP, TEAMS, WEAPONS, WORLD } from '../config.js'
-import { BASES, worldX, worldZ } from './layout.js'
+import { ECONOMY, GOALS, KINDS, MACHINE, NEWCOMER, PLAYER_HP, SHIELD, TEAMS, WEAPONS, WORLD } from '../config.js'
+import { BASES, regionOf, worldX, worldZ } from './layout.js'
 import { STAGE } from './director.js'
 import { botBase, buildCauldron, clearBase, guideStage, isGuide, levelOf, loadBase, onCauldronPad, packBase, usedCapacity } from './base.js'
 import { LIFE } from '../config.js'
@@ -76,6 +76,9 @@ export class MpDirector {
       streakT: 0,
       multi: 0,
       multiT: 0,
+      shield: SHIELD.WAITING,
+      shieldT: 0, // s of grace left
+      gate: 'closing', // -> 'closed' until the first clone -> '' (the owner's business)
       earned: { kills: 0, cash: 0 }, // gained in this room, for stats and badges
     }
     this.seats[i] = s
@@ -89,8 +92,44 @@ export class MpDirector {
       clearBase(sim, i)
       sim.machines[i][0].hold = true
     }
-    this.openGate(i)
+    this.openGate(i) // updateShield() shuts it as soon as no outsider is inside
+    h.shield = s.shield
     return h
+  }
+
+  // --- Newcomer Shield ---------------------------------------------------------------------
+  updateShield(i, s, dt) {
+    const { sim } = this
+    if (!s.shield && !s.gate) return
+    const h = sim.fighters[sim.teams[i].hero]
+    const cloned = sim.cloneCount(i) > 0
+    if (cloned) {
+      if (s.gate === 'closed') sim.setGate(i, true)
+      s.gate = ''
+    } else if (s.gate === 'closing') {
+      if (!s.shield) s.gate = ''
+      else if (!sim.ai.outsiderInside(i)) { // never lock somebody in
+        sim.setGate(i, false)
+        s.gate = 'closed'
+      }
+    }
+    if (!s.shield) return
+    if (regionOf(h.x, h.z) !== i) return this.endShield(i, 'left')
+    if (s.shield === SHIELD.WAITING && cloned) {
+      s.shield = SHIELD.GRACE
+      s.shieldT = NEWCOMER.grace
+    } else if (s.shield === SHIELD.GRACE && (s.shieldT -= dt) <= 0) return this.endShield(i, 'over')
+    h.shield = s.shield
+    h.protect = Math.max(h.protect, NEWCOMER.hold)
+  }
+  // why: 'left' the base, 'attack'ed someone, or the grace is 'over'.
+  endShield(i, why) {
+    const s = this.seats[i]
+    if (!s?.shield) return
+    const h = this.sim.fighters[this.sim.teams[i].hero]
+    s.shield = h.shield = SHIELD.NONE
+    if (why === 'attack') h.protect = 0 // no hitting from behind a shield
+    this.sim.priv(i, { type: 'shield', text: why })
   }
 
   // Away (hidden tab, ad break): the bot AI fights for them until they are back.
@@ -117,6 +156,7 @@ export class MpDirector {
       const s = this.seats[i]
       if (!s) continue
       s.stageT += dt
+      this.updateShield(i, s, dt)
       if (s.streakT > 0 && (s.streakT -= dt) <= 0) {
         s.streak = 1
         sim.priv(i, { type: 'streak', v: 1 })
