@@ -123,11 +123,11 @@ export const LIVES = {
 export const CLONE_TYPES = {
   clone: { name: 'Clone', price: 0, capacity: 1, buildTime: 7, hp: 1, damage: 1, speed: 1, reach: 1, attack: 1, knock: 1, w: 1, h: 1, color: '#f4f6ff', role: 'Balanced' },
   boxer: { name: 'Boxer', price: 0, capacity: 1, buildTime: 8, hp: 1.2, damage: 0.72, speed: 1.06, reach: 0.74, attack: 1.65, knock: 0.7, arc: 0.4, w: 1, h: 1, style: 'punch', color: '#ff4b4b', role: 'Fast punches' },
-  tall: { name: 'Tall', price: 475, capacity: 1, buildTime: 10, hp: 1.25, damage: 1.15, speed: 1, reach: 1.32, attack: 0.95, knock: 1.1, w: 0.92, h: 1.3, color: '#4aa8ff', role: 'Long reach' },
-  sumo: { name: 'Sumo', price: 650, capacity: 2, buildTime: 16, hp: 3.1, damage: 1.5, speed: 0.74, reach: 0.95, attack: 0.8, knock: 2.6, arc: 0.6, w: 1.28, h: 1.06, style: 'punch', color: '#ffc85a', role: 'Heavy tank' },
-  spearman: { name: 'Spearman', price: 900, capacity: 1, buildTime: 11, hp: 0.75, damage: 1.45, speed: 1.02, reach: 1.62, attack: 1, knock: 0.9, arc: 0.22, w: 1, h: 1, style: 'thrust', color: '#d9a05b', role: 'Longest reach' },
-  dwarf: { name: 'Dwarf', price: 1200, capacity: 1, buildTime: 13, hp: 1.15, damage: 1.7, speed: 1.24, reach: 0.95, attack: 1.12, knock: 1.4, w: 0.98, h: 0.7, color: '#ff9a3d', role: 'Small and fierce' },
-  medic: { name: 'Medic', price: 2000, capacity: 1, buildTime: 13, hp: 1.35, damage: 0.45, speed: 1.12, reach: 0.9, attack: 1, knock: 0.6, revive: 2.2, w: 1, h: 1, color: '#7be08a', role: 'Fast revives' },
+  tall: { name: 'Tall', price: 2500, capacity: 1, buildTime: 10, hp: 1.25, damage: 1.15, speed: 1, reach: 1.32, attack: 0.95, knock: 1.1, w: 0.92, h: 1.3, color: '#4aa8ff', role: 'Long reach' },
+  sumo: { name: 'Sumo', price: 4000, capacity: 2, buildTime: 16, hp: 3.1, damage: 1.5, speed: 0.74, reach: 0.95, attack: 0.8, knock: 2.6, arc: 0.6, w: 1.28, h: 1.06, style: 'punch', color: '#ffc85a', role: 'Heavy tank' },
+  spearman: { name: 'Spearman', price: 9000, capacity: 1, buildTime: 11, hp: 0.75, damage: 1.45, speed: 1.02, reach: 1.62, attack: 1, knock: 0.9, arc: 0.22, w: 1, h: 1, style: 'thrust', color: '#d9a05b', role: 'Longest reach' },
+  dwarf: { name: 'Dwarf', price: 12000, capacity: 1, buildTime: 13, hp: 1.15, damage: 1.7, speed: 1.24, reach: 0.95, attack: 1.12, knock: 1.4, w: 0.98, h: 0.7, color: '#ff9a3d', role: 'Small and fierce' },
+  medic: { name: 'Medic', price: 20000, capacity: 1, buildTime: 13, hp: 1.35, damage: 0.45, speed: 1.12, reach: 0.9, attack: 1, knock: 0.6, revive: 2.2, w: 1, h: 1, color: '#7be08a', role: 'Fast revives' },
 }
 // Rolled when a machine finishes a clone at a base with a cauldron. `share`: part of all mutations.
 export const MUTATIONS = {
@@ -146,8 +146,8 @@ export const FROST_SLOW = { clone: 0.55, brawler: 0.55, hero: 0.75 }
 export const BASE_LEVELS = [
   { name: 'Camp', cost: 0, machines: 1, capacity: 3, unlocks: ['clone', 'boxer'], killBonus: 0, mutation: 0.05, look: 'camp', wall: 1.35 },
   { name: 'Outpost', cost: 0, machines: 2, capacity: 3, unlocks: ['tall', 'sumo'], killBonus: 5, mutation: 0.05, look: 'outpost', wall: 1.75 },
-  { name: 'Fort', cost: 20000, machines: 3, capacity: 4, unlocks: ['spearman', 'dwarf'], killBonus: 10, mutation: 0.1, look: 'fort', wall: 1.95 },
-  { name: 'Fortress', cost: 65000, machines: 3, capacity: 5, unlocks: ['medic'], killBonus: 15, mutation: 0.15, look: 'fortress', wall: 2.15, tower: 0.75 },
+  { name: 'Fort', cost: 18000, machines: 3, capacity: 4, unlocks: ['spearman', 'dwarf'], killBonus: 10, mutation: 0.1, look: 'fort', wall: 1.95 },
+  { name: 'Fortress', cost: 45000, machines: 3, capacity: 5, unlocks: ['medic'], killBonus: 15, mutation: 0.15, look: 'fortress', wall: 2.15, tower: 0.75 },
 ]
 export const MACHINE = { buildAnim: 2.7, firstCloneTime: 2.6, stepOut: 0.55, protect: 0.8 }
 // Bots sit around the best player's level: one entry per base.
