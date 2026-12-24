@@ -1,10 +1,10 @@
 // The rules around the fighting in a shared room (server only). Five bases, one seat each: a seat
 // is a player or a bot, and a player may take over or hand back a base at any moment. Rewards and
 // goals are the single-player ones (director.js), kept per seat.
-import { ECONOMY, GOALS, KINDS, MACHINE, NEWCOMER, PLAYER_HP, SHIELD, TEAMS, WEAPONS, WORLD } from '../config.js'
-import { BASES, regionOf, worldX, worldZ } from './layout.js'
+import { ECONOMY, GOALS, KINDS, MACHINE, NEWCOMER, PLAYER_HP, ROOM_BOTS, SHIELD, TEAMS, WEAPONS, WORLD } from '../config.js'
+import { BASES, localU, localV, regionOf, worldX, worldZ } from './layout.js'
 import { STAGE } from './director.js'
-import { botBase, buildCauldron, clearBase, guideStage, isGuide, levelOf, loadBase, onCauldronPad, packBase, usedCapacity } from './base.js'
+import { buildCauldron, clearBase, guideStage, isGuide, levelOf, loadBase, onCauldronPad, packBase, setBotBase, usedCapacity } from './base.js'
 import { LIFE } from '../config.js'
 
 export const BOT_NAMES = ['Sir Stumble', ...TEAMS.slice(1).map((t) => t.name)]
@@ -18,6 +18,9 @@ export class MpDirector {
     this.tutorialDone = true // the tutorial is played before joining; bots never wait for it
     this.stage = STAGE.GOALS
     this.seats = TEAMS.map(() => null)
+    this.room = '' // the players' levels the bots last settled on
+    this.botCheckT = 0
+    this.botsAt = 0 // sim time of the next bot level change
     sim.director = this
     for (let i = 0; i < TEAMS.length; i++) this.bot(i)
   }
@@ -26,9 +29,45 @@ export class MpDirector {
   open(i) {
     return !this.seats[i] || !OPENING.has(this.seats[i].stage)
   }
-  // The best level among the players here: what bots measure themselves by.
-  playerLevel() {
-    return this.seats.reduce((n, s, i) => (s ? Math.max(n, this.sim.teams[i].level) : n), 0)
+
+  // --- Bot levels --------------------------------------------------------------------------
+  // The level each bot should have, by seat: around the players' average (rounded down), never above
+  // the strongest player. Handed out in order of the bots' present levels, so the fewest change.
+  botTargets() {
+    const { teams } = this.sim
+    const levels = teams.filter((t, i) => this.seats[i]).map((t) => t.level)
+    const top = Math.max(0, ...levels)
+    const average = Math.floor(levels.reduce((n, l) => n + l, 0) / (levels.length || 1))
+    const bots = teams.map((t, i) => i).filter((i) => !this.seats[i])
+    const want = bots.map((_, k) => Math.min(top, Math.max(0, average + (ROOM_BOTS.offsets[k] ?? 0)))).sort((a, b) => a - b)
+    const out = teams.map(() => -1)
+    bots.sort((a, b) => teams[a].level - teams[b].level || a - b).forEach((i, k) => (out[i] = want[k]))
+    return out
+  }
+  updateBots(dt) {
+    if ((this.botCheckT -= dt) > 0) return
+    this.botCheckT = ROOM_BOTS.check
+    const { sim } = this
+    const room = this.seats.map((s, i) => (s ? sim.teams[i].level : '-')).join()
+    if (room !== this.room) {
+      this.room = room
+      this.botsAt = sim.time + ROOM_BOTS.settle
+    }
+    if (sim.time < this.botsAt) return
+    const want = this.botTargets()
+    const i = want.findIndex((l, k) => l >= 0 && l !== sim.teams[k].level && this.unwatched(k))
+    if (i < 0) return
+    setBotBase(sim, i, sim.teams[i].level + Math.sign(want[i] - sim.teams[i].level))
+    this.botsAt = sim.time + ROOM_BOTS.gap
+  }
+  // A bot's base may change while its hero is dead and no player is in or right beside it.
+  unwatched(i) {
+    const { fighters, teams } = this.sim
+    if (fighters[teams[i].hero].state !== LIFE.DEAD) return false
+    return !this.seats.some((s, k) => {
+      const h = fighters[teams[k].hero]
+      return s && h.state !== LIFE.DEAD && Math.abs(localU(BASES[i], h.x, h.z)) < WORLD.halfW + ROOM_BOTS.clear && Math.abs(localV(BASES[i], h.x, h.z)) < WORLD.halfD + ROOM_BOTS.clear
+    })
   }
 
   openGate(i) {
@@ -57,7 +96,7 @@ export class MpDirector {
     this.seats[i] = null
     this.resetTeam(i, false)
     Object.assign(sim.teams[i], { name: BOT_NAMES[i], cash: 0, kills: 0 })
-    botBase(sim, i, this.playerLevel())
+    setBotBase(sim, i, this.botTargets()[i])
     for (const m of sim.machines[i]) m.progress = 0.4
     this.openGate(i)
   }
@@ -92,6 +131,8 @@ export class MpDirector {
       clearBase(sim, i)
       sim.machines[i][0].hold = true
     }
+    // The first player in finds the bots at the right level already.
+    if (this.seats.every((o, k) => !o || k === i)) this.botTargets().forEach((l, k) => l >= 0 && l !== sim.teams[k].level && setBotBase(sim, k, l))
     this.openGate(i) // updateShield() shuts it as soon as no outsider is inside
     h.shield = s.shield
     return h
@@ -152,6 +193,7 @@ export class MpDirector {
 
   update(dt) {
     const { sim } = this
+    this.updateBots(dt)
     for (let i = 0; i < this.seats.length; i++) {
       const s = this.seats[i]
       if (!s) continue

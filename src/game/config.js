@@ -150,8 +150,11 @@ export const BASE_LEVELS = [
   { name: 'Fortress', cost: 45000, machines: 3, capacity: 5, unlocks: ['medic'], killBonus: 15, mutation: 0.15, look: 'fortress', wall: 2.15, tower: 0.75 },
 ]
 export const MACHINE = { buildAnim: 2.7, firstCloneTime: 2.6, stepOut: 0.55, protect: 0.8 }
-// Bots sit around the best player's level: one entry per base.
+// Solo rivals sit around the player's level: one entry per base.
 export const BOT_LEVELS = [0, 0, 1, -1, 1]
+// Bots in server rooms sit around the players' average level: one offset per bot. After a player
+// joins, leaves or evolves they wait `settle` seconds, then move one bot by one level every `gap`.
+export const ROOM_BOTS = { offsets: [0, -1, 1, 0], settle: 10, gap: 10, check: 0.5, clear: 3 } // clear: m around a base without players
 
 // --- Newcomer Shield (server rooms) ---
 // From joining until the first clone is out, plus `grace` seconds, a player cannot be hurt inside

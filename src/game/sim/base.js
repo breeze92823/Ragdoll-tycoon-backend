@@ -173,11 +173,15 @@ function finishAll(sim, i) {
   refreshBlocks(sim, i)
 }
 
-// A bot's base: near the best player's level, with a mix of the clones open to it.
+// A solo rival's base: near the player's level.
 export function botBase(sim, i, playerLevel) {
+  setBotBase(sim, i, Math.min(MAX_LEVEL, Math.max(0, playerLevel + BOT_LEVELS[i])))
+}
+// A bot's base at this level, with a mix of the clones open to it.
+export function setBotBase(sim, i, level) {
   clearBase(sim, i)
   const t = sim.teams[i]
-  setLevel(sim, i, Math.min(MAX_LEVEL, Math.max(0, playerLevel + BOT_LEVELS[i])))
+  setLevel(sim, i, level)
   const open = TYPE_KEYS.filter((k) => unlockLevel(k) <= t.level)
   t.owned = open.reduce((n, k) => n | bit(k), 0)
   t.cauldron = t.level > 0
