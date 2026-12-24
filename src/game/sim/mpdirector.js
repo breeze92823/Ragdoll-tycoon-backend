@@ -1,0 +1,185 @@
+// The rules around the fighting in a shared room (server only). Five bases, one seat each: a seat
+// is a player or a bot, and a player may take over or hand back a base at any moment. Rewards and
+// goals are the single-player ones (director.js), kept per seat.
+import { ECONOMY, GOALS, KINDS, MACHINE, PLAYER_HP, TEAMS, WEAPONS, WORLD } from '../config.js'
+import { BASES, worldX, worldZ } from './layout.js'
+import { STAGE } from './director.js'
+import { LIFE } from '../config.js'
+
+export const BOT_NAMES = ['Sir Stumble', ...TEAMS.slice(1).map((t) => t.name)]
+const count = (v) => (Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 1e12) : 0)
+
+export class MpDirector {
+  constructor(sim) {
+    this.sim = sim
+    this.tutorialDone = true // the tutorial is played before joining; bots never wait for it
+    this.stage = STAGE.GOALS
+    this.seats = TEAMS.map(() => null)
+    sim.director = this
+    for (let i = 0; i < TEAMS.length; i++) this.bot(i)
+  }
+
+  openGate(i) {
+    const g = this.sim.gates[i]
+    Object.assign(g, { want: true, p: 1, solid: false, latched: false, locked: false, closedFor: 0 })
+  }
+
+  // Removes a team's clones and puts its hero fresh on its spawn.
+  resetTeam(i, player) {
+    const { sim } = this
+    for (const f of sim.fighters) if (f.active && f.kind === 'clone' && f.team === i) f.active = false
+    const h = sim.fighters[sim.teams[i].hero]
+    const b = BASES[i]
+    const s = player ? WORLD.playerSpawn : WORLD.heroSpawn
+    h.reset('hero', i, worldX(b, s.u, s.v), worldZ(b, s.u, s.v), b.yaw, player ? PLAYER_HP : KINDS.hero.hp)
+    h.look = TEAMS[i].look
+    h.player = player
+    h.remote = player
+    h.uid = sim.uid++
+    h.protect = 3
+    return h
+  }
+
+  bot(i) {
+    const { sim } = this
+    this.seats[i] = null
+    this.resetTeam(i, false)
+    Object.assign(sim.teams[i], { name: BOT_NAMES[i], cash: 0, kills: 0 })
+    sim.finishBuild(i)
+    Object.assign(sim.machines[i], { progress: 0.4, hold: false, fast: false })
+    this.openGate(i)
+  }
+
+  // A player takes seat i with their saved progress (null = brand new). Returns the hero.
+  join(i, save, name) {
+    const { sim } = this
+    const h = this.resetTeam(i, true)
+    const built = !!save?.tutorialDone
+    const s = {
+      stage: built ? STAGE.GOALS : STAGE.PAD,
+      stageT: 0,
+      goal: count(save?.goal),
+      goalKills: count(save?.goalKills),
+      streak: 1,
+      streakT: 0,
+      multi: 0,
+      multiT: 0,
+      earned: { kills: 0, cash: 0 }, // gained in this room, for stats and badges
+    }
+    this.seats[i] = s
+    Object.assign(sim.teams[i], { name, cash: built ? count(save.cash) : ECONOMY.startCash, kills: count(save?.kills) })
+    h.weapon = WEAPONS[save?.weapon] ? save.weapon : 'longsword'
+    const m = sim.machines[i]
+    if (built) {
+      sim.finishBuild(i)
+      Object.assign(m, { progress: 0.5, hold: false, fast: true })
+    } else Object.assign(m, { built: false, solid: false, buildT: -1, progress: 0, hold: true, fast: false })
+    this.openGate(i)
+    return h
+  }
+
+  // Away (hidden tab, ad break): the bot AI fights for them until they are back.
+  away(i, on) {
+    if (!this.seats[i]) return
+    const h = this.sim.fighters[this.sim.teams[i].hero]
+    h.player = h.remote = !on
+    h.report = null
+    h.intent.mx = h.intent.mz = 0
+    h.intent.reviveId = -1
+    this.seats[i].away = on
+  }
+
+  serialize(i) {
+    const s = this.seats[i]
+    const t = this.sim.teams[i]
+    const h = this.sim.fighters[t.hero]
+    return { v: 1, tutorialDone: s.stage === STAGE.GOALS || this.sim.machines[i].built, cash: t.cash, kills: t.kills, goal: s.goal, goalKills: s.goalKills, weapon: h.weapon }
+  }
+
+  update(dt) {
+    const { sim } = this
+    for (let i = 0; i < this.seats.length; i++) {
+      const s = this.seats[i]
+      if (!s) continue
+      s.stageT += dt
+      if (s.streakT > 0 && (s.streakT -= dt) <= 0) {
+        s.streak = 1
+        sim.priv(i, { type: 'streak', v: 1 })
+      }
+      if (s.multiT > 0 && (s.multiT -= dt) <= 0) s.multi = 0
+      const m = sim.machines[i]
+      const p = sim.fighters[sim.teams[i].hero]
+      const b = BASES[i]
+      if (s.stage === STAGE.PAD) {
+        if (p.standing && Math.hypot(p.x - worldX(b, WORLD.pad.u, WORLD.pad.v), p.z - worldZ(b, WORLD.pad.u, WORLD.pad.v)) < WORLD.pad.r + 0.6) {
+          sim.startBuild(i)
+          this.setStage(s, STAGE.BUILD)
+        }
+      } else if (s.stage === STAGE.BUILD) {
+        if (m.built && s.stageT > m.type.buildAnim + 0.5) {
+          m.hold = false
+          m.fast = true
+          this.setStage(s, STAGE.CLONE)
+        }
+      } else if (s.stage === STAGE.CLONE && sim.cloneCount(i) >= 1) {
+        m.fast = false
+        this.setStage(s, STAGE.GOALS)
+      }
+      if (s.stage === STAGE.GOALS && m.fast && sim.cloneCount(i) >= MACHINE.capacity) m.fast = false
+    }
+  }
+  setStage(s, stage) {
+    s.stage = stage
+    s.stageT = 0
+  }
+
+  onDeath(t, att, team, byHero, finished) {
+    if (team < 0) return
+    const { sim } = this
+    const tm = sim.teams[team]
+    const s = this.seats[team]
+    if (byHero) tm.kills++
+    if (!s) {
+      tm.cash += byHero ? ECONOMY.heroKill : ECONOMY.cloneKill
+      return
+    }
+    if (byHero) s.earned.kills++
+    const gain = (v) => {
+      const c = Math.round(v * sim.cashMult)
+      tm.cash += c
+      s.earned.cash += c
+      return c
+    }
+    if (!byHero) {
+      sim.priv(team, { type: 'cash', a: t.id, x: t.x, y: 1, z: t.z, v: gain(ECONOMY.cloneKill), flag: false })
+      return
+    }
+    s.streak = s.streakT > 0 ? Math.min(ECONOMY.streakMax, s.streak + ECONOMY.streakStep) : 1
+    s.streakT = ECONOMY.streakWindow
+    s.multi++
+    s.multiT = ECONOMY.multiKillWindow
+    const cash = gain((ECONOMY.heroKill + (finished ? ECONOMY.finishBonus : 0)) * s.streak)
+    sim.priv(team, { type: 'multi', v: s.multi })
+    sim.priv(team, { type: 'streak', v: s.streak })
+    sim.priv(team, { type: 'cash', a: t.id, x: t.x, y: 1, z: t.z, v: cash, flag: true })
+    if (s.stage !== STAGE.GOALS) return
+    s.goalKills++
+    const g = GOALS[Math.min(s.goal, GOALS.length - 1)]
+    if (s.goalKills < g.kills) return
+    s.goal++
+    s.goalKills = 0
+    const p = sim.fighters[tm.hero]
+    if (g.reward.weapon && p.weapon !== g.reward.weapon) {
+      p.weapon = g.reward.weapon
+      sim.priv(team, { type: 'weapon', x: p.x, y: 1, z: p.z, text: g.reward.weapon })
+    } else {
+      const c = gain(g.reward.cash ?? 500)
+      sim.priv(team, { type: 'goal', x: p.x, y: 1, z: p.z, v: c })
+    }
+  }
+
+  // Dead or downed heroes, for the room's loop.
+  isDead(i) {
+    return this.sim.fighters[this.sim.teams[i].hero].state === LIFE.DEAD
+  }
+}

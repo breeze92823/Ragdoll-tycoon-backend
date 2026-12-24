@@ -1,0 +1,286 @@
+// One shared battlefield: five bases, one per player, bots on the rest. The server runs the
+// game's own simulation (src/game, copied from the frontend) and streams it 20 times a second.
+// Players move themselves (bounded here); everything else is decided on this side.
+import { Room, type Client } from "colyseus";
+import { AVATAR_MAX_LEN, NAME_MAX, PRIVATE_EMPTY_MS, REPORT_EVERY_MS, ROOM_MAX_CLIENTS, SAVE_EVERY_MS, SNAPSHOT_EVERY, VIDEO_ITEM } from "../constants.js";
+import { getPlayers, type PlayerDoc } from "../db.js";
+import { knobs, report, startPlatform, verifyAd, verifyToken, type Report } from "../bloxity.js";
+import { AI, SIM, WORLD } from "../game/config.js";
+import { Sim } from "../game/sim/sim.js";
+import { BOT_NAMES, MpDirector } from "../game/sim/mpdirector.js";
+import { copyEvent, encodeSnapshot } from "../game/sim/protocol.js";
+
+interface Session {
+  seat: number;
+  userId: string; // "" = guest: nothing is stored
+  name: string;
+  chatId: string; // what Bloxity chat calls this player
+  avatar: string; // Bloxity look JSON, relayed for the others to draw
+  walk: string;
+  playtime: number;
+  videoProgress: number;
+  joinedAt: number;
+  ready: boolean;
+  lastAttack: number;
+  revives: number;
+  busy: boolean; // an ad token is being verified
+}
+
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const clamp = (v: unknown, max: number) => (finite(v) ? Math.min(max, Math.max(-max, v)) : 0);
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+const look = (v: unknown) => (typeof v === "string" && v.length <= AVATAR_MAX_LEN ? v : "");
+
+export class BattleRoom extends Room {
+  maxClients = ROOM_MAX_CLIENTS;
+  sim: any;
+  mp: any;
+  sessions = new Map<string, Session>();
+  private pending: unknown[] = [];
+  private acc = 0;
+  private steps = 0;
+  private isPrivate = false;
+  private emptyTimer: { clear(): void } | null = null;
+
+  messages = {
+    // Sent once the client is listening: it gets the current state of the room.
+    ready: (client: Client) => {
+      const s = this.sessions.get(client.sessionId);
+      if (!s?.ready) return;
+      client.send("welcome", { seat: s.seat, videoProgress: s.videoProgress });
+      client.send("roster", this.roster());
+      this.sendTeams();
+    },
+    // [uid, x, y, z, yaw, vx, vz, vy, grounded]
+    p: (client: Client, m: any) => {
+      const h = this.hero(client);
+      if (!h || !h.remote || !Array.isArray(m) || m[0] !== (h.uid & 0xffff)) return;
+      const r = WORLD.radius;
+      h.report = { x: clamp(m[1], r), y: Math.max(0, clamp(m[2], 8)), z: clamp(m[3], r), yaw: clamp(m[4], 100), vx: clamp(m[5], 30), vz: clamp(m[6], 30), vy: clamp(m[7], 30), grounded: !!m[8] };
+      h.sprinting = Math.hypot(h.report.vx, h.report.vz) > 9;
+    },
+    atk: (client: Client, m: any) => {
+      const h = this.hero(client);
+      const s = this.sessions.get(client.sessionId);
+      if (!h || !h.remote || !s || this.sim.time - s.lastAttack < 0.12) return;
+      s.lastAttack = this.sim.time;
+      h.intent.useFace = !!m?.useFace;
+      h.intent.faceYaw = clamp(m?.yaw, 100);
+      h.intent.mx = clamp(m?.mx, 1);
+      h.intent.mz = clamp(m?.mz, 1);
+      h.intent.attack = true;
+    },
+    kick: (client: Client) => {
+      const h = this.hero(client);
+      if (h?.remote) h.intent.kick = true;
+    },
+    rev: (client: Client, id: unknown) => {
+      const h = this.hero(client);
+      if (h?.remote) h.intent.reviveId = Number.isInteger(id) && (id as number) >= 0 && (id as number) < SIM.maxFighters ? (id as number) : -1;
+    },
+    gate: (client: Client) => {
+      const h = this.hero(client);
+      if (h) this.sim.useGate(h);
+    },
+    home: (client: Client) => {
+      const h = this.hero(client);
+      if (!h) return;
+      h.report = null;
+      this.sim.sendHome(h);
+    },
+    away: (client: Client, on: unknown) => {
+      const s = this.sessions.get(client.sessionId);
+      if (s?.ready) this.mp.away(s.seat, !!on);
+    },
+    avatar: (client: Client, m: any) => {
+      const s = this.sessions.get(client.sessionId);
+      if (!s) return;
+      s.avatar = look(m?.avatar);
+      s.walk = text(m?.walk, 40);
+      this.sendRoster();
+    },
+    emote: (client: Client, id: unknown) => {
+      const s = this.sessions.get(client.sessionId);
+      if (s?.ready) this.broadcast("emote", { seat: s.seat, id: text(id, 40) }, { except: client });
+    },
+    // A rewarded video is playing over a dead hero: hold the respawn (a minute at most).
+    hold: (client: Client, on: unknown) => {
+      const h = this.hero(client);
+      if (h) h.hold = on ? this.sim.time + 60 : 0;
+    },
+    revive: async (client: Client, m: any): Promise<void> => {
+      const s = this.sessions.get(client.sessionId);
+      const h = this.hero(client);
+      if (!s || !h || s.busy || s.revives >= 10) return;
+      s.busy = true;
+      const uid = h.uid;
+      const ok = await verifyAd(m?.token, "revive");
+      s.busy = false;
+      if (this.sessions.get(client.sessionId) !== s) return;
+      h.hold = 0;
+      // The same death only: a respawn meanwhile means there is nothing left to revive.
+      if (!ok || h.uid !== uid || !this.mp.isDead(s.seat)) return;
+      s.revives++;
+      this.sim.reviveAt(h, h.x, h.z);
+    },
+    item: async (client: Client, m: any): Promise<void> => {
+      const s = this.sessions.get(client.sessionId);
+      if (!s?.ready || s.busy || m?.id !== VIDEO_ITEM.id) return;
+      s.busy = true;
+      const ok = await verifyAd(m?.token, `item-${VIDEO_ITEM.id}`);
+      s.busy = false;
+      if (!ok || this.sessions.get(client.sessionId) !== s) return;
+      if (++s.videoProgress >= VIDEO_ITEM.videos) {
+        s.videoProgress = 0;
+        this.sim.teams[s.seat].cash += VIDEO_ITEM.cash;
+      }
+      client.send("item", { id: VIDEO_ITEM.id, progress: s.videoProgress, videos: VIDEO_ITEM.videos, granted: s.videoProgress === 0 });
+      void this.save(s);
+    },
+  };
+
+  onCreate(options?: { private?: boolean }) {
+    startPlatform();
+    this.sim = new Sim({ seed: (Math.random() * 1e9) | 0 });
+    this.mp = new MpDirector(this.sim);
+    this.sim.eventCount = 0;
+    this.isPrivate = !!options?.private;
+    if (this.isPrivate) {
+      void this.setPrivate(true);
+      this.autoDispose = false;
+      this.emptyTimer = this.clock.setTimeout(() => { void this.disconnect(); }, PRIVATE_EMPTY_MS);
+    }
+    this.setSimulationInterval((ms) => this.advance(ms), 1000 / 60);
+    this.clock.setInterval(() => this.sessions.forEach((s) => void this.save(s)), SAVE_EVERY_MS);
+    this.clock.setInterval(() => { void report(this.reports()); }, REPORT_EVERY_MS);
+  }
+
+  private hero(client: Client) {
+    const s = this.sessions.get(client.sessionId);
+    return s?.ready ? this.sim.fighters[this.sim.teams[s.seat].hero] : null;
+  }
+
+  private advance(ms: number) {
+    const { sim } = this;
+    this.acc = Math.min(this.acc + ms / 1000, SIM.step * 8);
+    sim.cashMult = knobs.cashMultiplier;
+    AI.brawlers = knobs.brawlers;
+    while (this.acc >= SIM.step) {
+      this.acc -= SIM.step;
+      sim.step(SIM.step);
+      for (let i = 0; i < sim.eventCount; i++) if (sim.events[i].type !== "objective") this.pending.push(copyEvent(sim.events[i]));
+      sim.eventCount = 0;
+      for (const [team, e] of sim.privs) this.clientOfSeat(team)?.send("priv", e);
+      sim.privs.length = 0;
+      this.steps++;
+      if (this.steps % SNAPSHOT_EVERY === 0) {
+        this.broadcastBytes("s", encodeSnapshot(sim, this.pending), {});
+        this.pending.length = 0;
+      }
+      if (this.steps % 15 === 0) this.sendTeams();
+    }
+  }
+
+  private clientOfSeat(seat: number) {
+    return this.clients.find((c) => this.sessions.get(c.sessionId)?.seat === seat);
+  }
+
+  private sendTeams() {
+    const teams = this.sim.teams.map((t: any) => [t.cash, t.kills]);
+    for (const c of this.clients) {
+      const s = this.sessions.get(c.sessionId);
+      if (!s?.ready) continue;
+      const me = this.mp.seats[s.seat];
+      c.send("teams", { teams, me: { stage: me.stage, goal: me.goal, goalKills: me.goalKills } });
+    }
+  }
+
+  private roster() {
+    const out = this.sim.teams.map((t: any, seat: number) => ({ seat, name: BOT_NAMES[seat], human: false, id: "", avatar: "", walk: "" }));
+    for (const s of this.sessions.values()) if (s.ready) out[s.seat] = { seat: s.seat, name: s.name, human: true, id: s.chatId, avatar: s.avatar, walk: s.walk };
+    return out;
+  }
+  private sendRoster() {
+    this.broadcast("roster", this.roster());
+  }
+
+  async onJoin(client: Client, options?: any) {
+    this.emptyTimer?.clear();
+    const taken = new Set([...this.sessions.values()].map((s) => s.seat));
+    let seat = 0;
+    while (taken.has(seat)) seat++;
+    const s: Session = { seat, userId: "", name: "Guest", chatId: "", avatar: "", walk: "", playtime: 0, videoProgress: 0, joinedAt: Date.now(), ready: false, lastAttack: 0, revives: 0, busy: false };
+    this.sessions.set(client.sessionId, s); // the seat is taken before anything is awaited
+
+    const who = await verifyToken(options?.token);
+    // Outside production a local test id stands in for a sign-in, so saves can be tried.
+    const dev = !who && process.env.NODE_ENV !== "production" ? text(options?.devId, 64) : "";
+    s.userId = who?.id ?? dev;
+    s.chatId = who?.id ?? "";
+    s.name = (who?.name ?? text(options?.name, NAME_MAX)).replace(/[<>&"'`]/g, "").slice(0, NAME_MAX) || "Guest";
+    s.avatar = look(options?.avatar);
+    s.walk = text(options?.walk, 40);
+
+    let doc: PlayerDoc | null = null;
+    const players = getPlayers();
+    if (s.userId && players) {
+      try {
+        doc = await players.findOne({ _id: s.userId });
+        // First sign-in: progress made as a guest comes along, once.
+        if (!doc && who?.carriedFrom.length) doc = await players.findOne({ _id: who.carriedFrom[0] });
+      } catch (err) {
+        console.warn("[room] load failed", err);
+        s.userId = ""; // never overwrite a save that could not be read
+      }
+    }
+    if (this.sessions.get(client.sessionId) !== s) return; // left meanwhile
+    // One account, one seat.
+    if (s.userId) for (const [sid, o] of this.sessions) if (o !== s && o.userId === s.userId) this.clients.find((c) => c.sessionId === sid)?.leave(4000);
+    s.playtime = doc?.playtime ?? 0;
+    s.videoProgress = doc?.videoProgress ?? 0;
+    // Guests (and accounts with nothing stored yet) bring what their browser kept.
+    this.mp.join(s.seat, doc ?? options?.save ?? null, s.name);
+    s.ready = true;
+    this.sendRoster();
+  }
+
+  private playtime(s: Session) {
+    return s.playtime + (Date.now() - s.joinedAt) / 1000;
+  }
+
+  private async save(s: Session): Promise<void> {
+    const players = getPlayers();
+    if (!s.ready || !s.userId || !players) return;
+    const { v, ...progress } = this.mp.serialize(s.seat);
+    try {
+      await players.updateOne({ _id: s.userId }, { $set: { ...progress, username: s.name, playtime: Math.floor(this.playtime(s)), videoProgress: s.videoProgress, updatedAt: new Date() } }, { upsert: true });
+    } catch (err) {
+      console.warn("[room] save failed", err);
+    }
+  }
+
+  private reports(only?: Session): Report[] {
+    return (only ? [only] : [...this.sessions.values()])
+      .filter((s) => s.ready && s.chatId)
+      .map((s) => ({ id: s.chatId, kills: this.sim.teams[s.seat].kills, cash: this.sim.teams[s.seat].cash, playtime: this.playtime(s), army: this.sim.cloneCount(s.seat) }));
+  }
+
+  async onLeave(client: Client) {
+    const s = this.sessions.get(client.sessionId);
+    if (!s) return;
+    if (s.ready) {
+      const stats = this.reports(s);
+      await this.save(s);
+      void report(stats);
+    }
+    if (this.sessions.get(client.sessionId) !== s) return;
+    this.sessions.delete(client.sessionId);
+    if (s.ready) this.mp.bot(s.seat);
+    this.sendRoster();
+    if (this.isPrivate && !this.sessions.size) this.emptyTimer = this.clock.setTimeout(() => { void this.disconnect(); }, PRIVATE_EMPTY_MS);
+  }
+
+  async onDispose(): Promise<void> {
+    await Promise.all([...this.sessions.values()].map((s) => this.save(s)));
+  }
+}
