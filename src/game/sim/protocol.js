@@ -3,6 +3,7 @@
 // the last one. About 1.2 KB with a full map.
 import { SIM } from '../config.js'
 import { MUT_KEYS, SLOTS, TYPE_KEYS } from './base.js'
+import { isGolden } from './rewards.js'
 
 export const NET_RATE = 20 // snapshots and pose reports per second
 export const ROOM_SIZE = 5
@@ -11,11 +12,12 @@ export const ROOM_NAME = 'ragdoll'
 export const EVENT_TYPES = [
   'gateOpen', 'gateClose', 'gateLatch', 'buildStart', 'buildDone', 'cloneOut', 'brawlerIn', 'jump', 'land', 'windup', 'swing', 'blocked',
   'hit', 'injured', 'limb', 'down', 'death', 'respawn', 'home', 'reviveStart', 'reviveStop', 'revived', 'kick', 'evolve', 'brew',
+  'golden', 'spree', 'crown', 'train',
 ]
 const EVENT_ID = Object.fromEntries(EVENT_TYPES.map((t, i) => [t, i]))
 export const KIND_NAMES = ['hero', 'clone', 'brawler']
 export const WEAPON_IDS = ['longsword', 'katana', 'club']
-const TEAM_EVENTS = new Set(['gateOpen', 'gateClose', 'gateLatch', 'buildStart', 'buildDone', 'cloneOut', 'evolve', 'brew']) // v is a team
+const TEAM_EVENTS = new Set(['gateOpen', 'gateClose', 'gateLatch', 'buildStart', 'buildDone', 'cloneOut', 'evolve', 'brew', 'crown', 'train']) // v is a team
 
 const TAU = Math.PI * 2
 const wrap = (a) => a - Math.round(a / TAU) * TAU
@@ -56,6 +58,7 @@ export function encodeSnapshot(sim, events) {
       else if (m.built) B(u8(m.progress * 255))
     }
   })
+  B(sim.crown + 1)
   const countAt = o++
   let n = 0
   for (const f of sim.fighters) {
@@ -63,7 +66,7 @@ export function encodeSnapshot(sim, events) {
     n++
     B(f.id)
     W(f.uid & 0xffff)
-    B(KIND_NAMES.indexOf(f.kind))
+    B(KIND_NAMES.indexOf(f.kind) | (isGolden(f) ? 128 : 0))
     C(f.team)
     B((f.grounded ? 1 : 0) | (f.sprinting ? 2 : 0) | (f.tutorial ? 4 : 0) | (f.player ? 8 : 0) | (f.ai.target >= 0 ? 16 : 0) | (f.intent.useFace ? 32 : 0) | (Math.hypot(f.kx, f.kz) > 2.5 ? 64 : 0) | (f.slowT > 0 ? 128 : 0))
     if (f.kind === 'clone') B(TYPE_KEYS.indexOf(f.type) | ((MUT_KEYS.indexOf(f.mut) + 1) << 5))
@@ -161,9 +164,12 @@ export function decodeSnapshot(data, seat) {
       return { built: !!(bits & 1), solid: !!(bits & 2), type: TYPE_KEYS[(bits >> 3) - 1] ?? '', buildT: bits & 4 ? v / 50 : -1, progress: bits & 4 ? 0 : v / 255 }
     })
   }
+  snap.crown = team(B() - 1)
   for (let n = B(); n > 0; n--) {
     const id = swapSlot(B(), seat)
-    const f = { id, uid: W(), kind: KIND_NAMES[B()], team: team(C()) }
+    const uid = W()
+    const kind = B()
+    const f = { id, uid, kind: KIND_NAMES[kind & 127], team: team(C()) }
     const bits = B()
     f.grounded = !!(bits & 1)
     f.sprinting = !!(bits & 2)
@@ -175,7 +181,7 @@ export function decodeSnapshot(data, seat) {
     f.slowed = !!(bits & 128)
     const kit = f.kind === 'clone' ? B() : 0
     f.type = f.kind === 'clone' ? TYPE_KEYS[kit & 31] : ''
-    f.mut = MUT_KEYS[(kit >> 5) - 1] ?? ''
+    f.mut = kind & 128 ? 'golden' : (MUT_KEYS[(kit >> 5) - 1] ?? '')
     const x = S() / 100
     const z = S() / 100
     f.x = x * c - z * s

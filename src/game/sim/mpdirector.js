@@ -1,10 +1,11 @@
 // The rules around the fighting in a shared room (server only). Five bases, one seat each: a seat
 // is a player or a bot, and a player may take over or hand back a base at any moment. Rewards and
 // goals are the single-player ones (director.js), kept per seat.
-import { ECONOMY, GOALS, KINDS, MACHINE, NEWCOMER, PLAYER_HP, ROOM_BOTS, SHIELD, TEAMS, WEAPONS, WORLD } from '../config.js'
+import { ECONOMY, KINDS, MACHINE, NEWCOMER, PLAYER_HP, ROOM_BOTS, SHIELD, TEAMS, WEAPONS, WORLD } from '../config.js'
 import { BASES, localU, localV, regionOf, worldX, worldZ } from './layout.js'
 import { STAGE } from './director.js'
 import { buildCauldron, clearBase, guideStage, isGuide, levelOf, loadBase, onCauldronPad, packBase, setBotBase, usedCapacity } from './base.js'
+import { countGoal, goalProgress, killKinds, settleDeath, updateCrown } from './rewards.js'
 import { LIFE } from '../config.js'
 
 export const BOT_NAMES = ['Sir Stumble', ...TEAMS.slice(1).map((t) => t.name)]
@@ -28,6 +29,10 @@ export class MpDirector {
   // Base purchases open once the first clone is out.
   open(i) {
     return !this.seats[i] || !OPENING.has(this.seats[i].stage)
+  }
+
+  isBot(i) {
+    return !this.seats[i]
   }
 
   // --- Bot levels --------------------------------------------------------------------------
@@ -88,6 +93,8 @@ export class MpDirector {
     h.remote = player
     h.uid = sim.uid++
     h.protect = 3
+    sim.teams[i].spree = 0
+    updateCrown(sim)
     return h
   }
 
@@ -110,7 +117,7 @@ export class MpDirector {
       stage: STAGE.PAD,
       stageT: 0,
       goal: count(save?.goal),
-      goalKills: count(save?.goalKills),
+      goalKills: goalProgress(count(save?.goal), count(save?.goalKills)),
       streak: 1,
       streakT: 0,
       multi: 0,
@@ -235,10 +242,15 @@ export class MpDirector {
   }
 
   onDeath(t, att, team, byHero, finished) {
-    if (team < 0) return
     const { sim } = this
+    const bonuses = settleDeath(sim, t, team, byHero)
+    if (team < 0) return
     const tm = sim.teams[team]
     const s = this.seats[team]
+    for (const { text, v } of bonuses) {
+      if (s) sim.priv(team, { type: 'bonus', x: t.x, y: 1, z: t.z, v: this.gain(team, v), text })
+      else tm.cash += v
+    }
     if (byHero) tm.kills++
     const bonus = levelOf(tm).killBonus
     if (!s) {
@@ -246,38 +258,43 @@ export class MpDirector {
       return
     }
     if (byHero) s.earned.kills++
-    const gain = (v) => {
-      const c = Math.round(v * sim.cashMult)
-      tm.cash += c
-      s.earned.cash += c
-      return c
-    }
     if (!byHero) {
-      sim.priv(team, { type: 'cash', a: t.id, x: t.x, y: 1, z: t.z, v: gain(ECONOMY.cloneKill + bonus), flag: false })
+      sim.priv(team, { type: 'cash', a: t.id, x: t.x, y: 1, z: t.z, v: this.gain(team, ECONOMY.cloneKill + bonus), flag: false })
+      this.count(team, killKinds(t, byHero, finished))
       return
     }
     s.streak = s.streakT > 0 ? Math.min(ECONOMY.streakMax, s.streak + ECONOMY.streakStep) : 1
     s.streakT = ECONOMY.streakWindow
     s.multi++
     s.multiT = ECONOMY.multiKillWindow
-    const cash = gain((ECONOMY.heroKill + (finished ? ECONOMY.finishBonus : 0)) * s.streak + bonus)
+    const cash = this.gain(team, (ECONOMY.heroKill + (finished ? ECONOMY.finishBonus : 0)) * s.streak + bonus)
     sim.priv(team, { type: 'multi', v: s.multi })
     sim.priv(team, { type: 'streak', v: s.streak })
     sim.priv(team, { type: 'cash', a: t.id, x: t.x, y: 1, z: t.z, v: cash, flag: true })
-    if (!this.open(team)) return
-    s.goalKills++
-    const g = GOALS[Math.min(s.goal, GOALS.length - 1)]
-    if (s.goalKills < g.kills) return
-    s.goal++
-    s.goalKills = 0
-    const p = sim.fighters[tm.hero]
-    if (g.reward.weapon && p.weapon !== g.reward.weapon) {
-      p.weapon = g.reward.weapon
-      sim.priv(team, { type: 'weapon', x: p.x, y: 1, z: p.z, text: g.reward.weapon })
-    } else {
-      const c = gain(g.reward.cash ?? 500)
-      sim.priv(team, { type: 'goal', x: p.x, y: 1, z: p.z, v: c })
-    }
+    this.count(team, killKinds(t, byHero, finished))
+  }
+  // Pays a player, with the room's cash event applied. Returns the amount.
+  gain(i, v) {
+    const c = Math.round(v * this.sim.cashMult)
+    this.sim.teams[i].cash += c
+    this.seats[i].earned.cash += c
+    return c
+  }
+
+  // Something other than a kill that may count toward a player's goal: 'revives', 'mutants'.
+  onDeed(i, kind) {
+    this.count(i, [kind])
+  }
+  count(i, kinds) {
+    const { sim } = this
+    const s = this.seats[i]
+    if (!s || !this.open(i)) return
+    const p = sim.fighters[sim.teams[i].hero]
+    const won = countGoal(s, kinds, p.weapon)
+    if (!won) return
+    if (won.weapon) p.weapon = won.weapon
+    const at = { x: p.x, y: 1, z: p.z }
+    sim.priv(i, won.weapon ? { type: 'weapon', ...at, text: won.weapon } : { type: 'goal', ...at, v: this.gain(i, won.cash) })
   }
 
   // Dead or downed heroes, for the room's loop.

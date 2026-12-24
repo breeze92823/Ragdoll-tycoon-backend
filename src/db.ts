@@ -15,6 +15,8 @@ export interface PlayerDoc {
   clones?: string[]; // owned clone types
   machines?: string[]; // clone type in each machine, "" = none
   cauldron?: boolean;
+  brews?: number; // plain clones since the cauldron was built, -1 = the first mutant is out
+  training?: Record<string, number>; // training level per clone type
   playtime?: number;
   videoProgress?: number;
   settings?: Record<string, number | string | boolean>;

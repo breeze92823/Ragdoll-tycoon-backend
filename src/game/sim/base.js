@@ -1,13 +1,14 @@
 // The rules of a base: its level, Clone Machines, owned clone types, cauldron and mutations.
 // Every purchase, evolution, assignment and mutation roll happens here, in solo play and on the
 // server alike; a client in a room only asks for them.
-import { BASE_LEVELS, BODY, BOT_LEVELS, CLONE_TYPES, KINDS, LIFE, MUTATIONS, WORLD } from '../config.js'
+import { BASE_LEVELS, BODY, BOT_LEVELS, CLONE_TYPES, FIRST_MUTANT, GOLDEN, KINDS, LIFE, MUTATIONS, TRAINING, WORLD } from '../config.js'
 import { BASES, localU, localV, regionOf, worldX, worldZ } from './layout.js'
 
 export const TYPE_KEYS = Object.keys(CLONE_TYPES)
 export const MUT_KEYS = Object.keys(MUTATIONS)
 export const MAX_LEVEL = BASE_LEVELS.length - 1
 export const SLOTS = Math.max(...BASE_LEVELS.map((l) => l.machines))
+export const MAX_TRAINING = TRAINING.prices.length
 export const MAX_CAPACITY = Math.max(...BASE_LEVELS.map((l) => l.capacity))
 
 const known = (type) => typeof type === 'string' && Object.hasOwn(CLONE_TYPES, type)
@@ -20,17 +21,19 @@ export const slotLevel = (slot) => BASE_LEVELS.findIndex((l) => l.machines > slo
 
 // --- Fighting stats ---------------------------------------------------------------------------
 const cache = new Map()
-export function statsOf(kind, type = '', mut = '') {
-  const key = `${kind}/${type}/${mut}`
+// level: how far this clone type is trained.
+export function statsOf(kind, type = '', mut = '', level = 0) {
+  const key = `${kind}/${type}/${mut}/${level}`
   let s = cache.get(key)
   if (s) return s
   const k = KINDS[kind]
   const t = CLONE_TYPES[type] ?? {}
-  const m = MUTATIONS[mut] ?? {}
+  const m = (kind === 'brawler' && mut ? GOLDEN : MUTATIONS[mut]) ?? {}
+  const trained = 1 + TRAINING.step * level
   const x = (name) => (t[name] ?? 1) * (m[name] ?? 1)
   const size = m.size ?? 1
   s = {
-    hp: Math.round(k.hp * x('hp')), damage: k.damage * x('damage'), speed: k.speed * x('speed'), reach: x('reach') * (1 + (size - 1) * 0.6),
+    hp: Math.round(k.hp * x('hp') * trained), damage: k.damage * x('damage') * trained, speed: k.speed * x('speed'), reach: x('reach') * (1 + (size - 1) * 0.6),
     attack: x('attack'), knock: x('knock'), revive: x('revive'), arc: t.arc ?? 1, style: t.style ?? '',
     type, mut, slow: m.slow ?? 0, w: (t.w ?? 1) * size, h: (t.h ?? 1) * size,
   }
@@ -42,7 +45,8 @@ export const cloneName = (f) => `${f.mut ? `${MUTATIONS[f.mut].name} ` : ''}${CL
 
 // --- State ------------------------------------------------------------------------------------
 export function clearBase(sim, i) {
-  Object.assign(sim.teams[i], { owned: bit('clone'), cauldron: false })
+  Object.assign(sim.teams[i], { owned: bit('clone'), cauldron: false, brews: -1 })
+  sim.teams[i].training.fill(0)
   for (const m of sim.machines[i]) Object.assign(m, { type: '', built: false, solid: false, buildT: -1, progress: 0, claim: false, hold: false, fast: false, last: 0 })
   sim.machines[i][0].type = 'clone'
   setLevel(sim, i, 0)
@@ -119,16 +123,66 @@ export function assignClone(sim, i, slot, type) {
   if (m.type !== type) Object.assign(m, { type, progress: 0, claim: false })
   return ''
 }
+// --- Clone Training ---
+export const trainingOf = (team, type) => team.training[TYPE_KEYS.indexOf(type)] ?? 0
+export const trainingPrice = (team, type) => TRAINING.prices[trainingOf(team, type)] ?? 0
+export function checkTrain(sim, i, type) {
+  const t = sim.teams[i]
+  if (!known(type)) return 'unknown'
+  if (!owns(t, type)) return 'unowned'
+  if (!sim.director.open(i)) return 'early'
+  if (trainingOf(t, type) >= MAX_TRAINING) return 'max'
+  return t.cash < trainingPrice(t, type) ? 'cash' : ''
+}
+export function trainClone(sim, i, type) {
+  const no = checkTrain(sim, i, type)
+  if (no) return no
+  const t = sim.teams[i]
+  t.cash -= trainingPrice(t, type)
+  const level = ++t.training[TYPE_KEYS.indexOf(type)]
+  // The clones already out there improve too, and feel it at once.
+  for (const f of sim.fighters) {
+    if (!f.active || f.kind !== 'clone' || f.team !== i || f.type !== type || f.state === LIFE.DEAD) continue
+    f.setType(type, f.mut, level)
+    if (f.state !== LIFE.DOWNED) f.hp += f.stats.hp - f.maxHp
+    f.maxHp = f.stats.hp
+  }
+  sim.emit('train', null, null, BASES[i].cx, 0, BASES[i].cz, 0, 0, i, false, type)
+  return ''
+}
+// The training of every type as one short word ("0a30000"), for the wire.
+export const trainingCode = (team) => Array.from(team.training, (n) => n.toString(36)).join('')
+export const readTraining = (team, code) => [...code].forEach((c, k) => (team.training[k] = parseInt(c, 36) || 0))
+
+// --- What to save up for: { name, price, ready }, or null when everything is bought -----------------
+// The cheapest thing still out of reach: base levels and clones first, training once those are all
+// owned. ready: how many of them the player can pay for now.
+export function nextUnlock(sim, i) {
+  const t = sim.teams[i]
+  let list = TYPE_KEYS.filter((k) => !owns(t, k) && unlockLevel(k) <= t.level).map((k) => ({ name: `${CLONE_TYPES[k].name} Clone`, price: CLONE_TYPES[k].price }))
+  if (t.level < MAX_LEVEL) list.push({ name: BASE_LEVELS[t.level + 1].name, price: BASE_LEVELS[t.level + 1].cost })
+  if (!list.length) list = TYPE_KEYS.filter((k) => trainingOf(t, k) < MAX_TRAINING).map((k) => ({ name: `${CLONE_TYPES[k].name} Training ${trainingOf(t, k) + 1}`, price: trainingPrice(t, k) }))
+  if (!list.length) return null
+  list.sort((a, b) => a.price - b.price)
+  const ready = list.filter((o) => o.price <= t.cash).length
+  return { ...(list[ready] ?? list[ready - 1]), ready }
+}
+
 export function buildCauldron(sim, i) {
   const t = sim.teams[i]
   if (t.cauldron || !sim.director.open(i)) return
   t.cauldron = true
+  t.brews = 0
   refreshBlocks(sim, i)
   sim.emit('brew', null, null, worldX(BASES[i], WORLD.cauldron.u, WORLD.cauldron.v), 0, worldZ(BASES[i], WORLD.cauldron.u, WORLD.cauldron.v), 0, 0, i)
 }
 export function rollMutation(sim, i) {
   const t = sim.teams[i]
-  if (!t.cauldron || sim.rng() >= levelOf(t).mutation) return ''
+  if (!t.cauldron) return ''
+  // brews: plain clones since the cauldron was built, -1 once the first mutant is out.
+  const lucky = sim.rng() < levelOf(t).mutation || t.brews >= FIRST_MUTANT - 1
+  if (t.brews >= 0) t.brews = lucky ? -1 : t.brews + 1
+  if (!lucky) return ''
   let r = sim.rng() * MUT_KEYS.reduce((n, k) => n + MUTATIONS[k].share, 0)
   for (const k of MUT_KEYS) if ((r -= MUTATIONS[k].share) < 0) return k
   return MUT_KEYS[0]
@@ -154,7 +208,7 @@ export function nearBoard(f, range = 5.2) {
 // --- Saving -------------------------------------------------------------------------------------
 export function packBase(sim, i) {
   const t = sim.teams[i]
-  return { baseLevel: t.level, clones: TYPE_KEYS.filter((k) => owns(t, k)), machines: sim.machines[i].map((m) => m.type), cauldron: t.cauldron }
+  return { baseLevel: t.level, clones: TYPE_KEYS.filter((k) => owns(t, k)), machines: sim.machines[i].map((m) => m.type), cauldron: t.cauldron, brews: t.brews, training: Object.fromEntries(TYPE_KEYS.filter((k) => trainingOf(t, k)).map((k) => [k, trainingOf(t, k)])) }
 }
 // Saves from before base levels have none of these fields and start as a Camp. Nothing a save says
 // is trusted beyond what its level allows.
@@ -166,6 +220,12 @@ export function loadBase(sim, i, save) {
   if (Array.isArray(save?.clones)) for (const k of save.clones) if (known(k) && unlockLevel(k) <= t.level) t.owned |= bit(k)
   if (Array.isArray(save?.machines)) save.machines.slice(0, levelOf(t).machines).forEach((k, s) => owns(t, k) && (sim.machines[i][s].type = k))
   t.cauldron = save?.cauldron === true
+  // A cauldron from before the promised mutant has no count: its owner has long seen some.
+  if (t.cauldron && Number.isInteger(save.brews) && save.brews >= 0) t.brews = Math.min(save.brews, FIRST_MUTANT - 1)
+  TYPE_KEYS.forEach((k, n) => {
+    const level = Number(save?.training?.[k])
+    if (owns(t, k) && level > 0) t.training[n] = Math.min(MAX_TRAINING, Math.floor(level))
+  })
   finishAll(sim, i)
 }
 function finishAll(sim, i) {

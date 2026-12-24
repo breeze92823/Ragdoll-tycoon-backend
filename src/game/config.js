@@ -136,7 +136,17 @@ export const MUTATIONS = {
   shadow: { name: 'Shadow', share: 18, speed: 1.28, attack: 1.3, color: '#a45cff' },
   golden: { name: 'Golden', share: 7, hp: 1.7, damage: 1.6, color: '#ffd23a' },
 }
+// Building the cauldron promises a mutant: if the clones before it were all plain, this one is not.
+export const FIRST_MUTANT = 5
 export const FROST_SLOW = { clone: 0.55, brawler: 0.55, hero: 0.75 }
+
+// --- Clone Training: per clone type, for good -------------------------------------------------------
+// Each level adds `step` to the health and to the damage of every clone of that type.
+export const TRAINING = {
+  step: 0.02,
+  prices: [2000, 3000, 4500, 6750, 10000, 15000, 23000, 34000, 51000, 77000],
+  stars: [5, 10], // levels that put a star over the clone
+}
 
 // --- Base levels: one row per level --------------------------------------------------------------
 // cost: cash to reach this level. capacity: shared by all machines of the base. unlocks: clone types.
@@ -144,10 +154,10 @@ export const FROST_SLOW = { clone: 0.55, brawler: 0.55, hero: 0.75 }
 // tower: radius of solid corner towers.
 // A new level is a new row. More than three machines also need a spot in WORLD.machines.
 export const BASE_LEVELS = [
-  { name: 'Camp', cost: 0, machines: 1, capacity: 3, unlocks: ['clone', 'boxer'], killBonus: 0, mutation: 0.05, look: 'camp', wall: 1.35 },
-  { name: 'Outpost', cost: 0, machines: 2, capacity: 3, unlocks: ['tall', 'sumo'], killBonus: 5, mutation: 0.05, look: 'outpost', wall: 1.75 },
-  { name: 'Fort', cost: 18000, machines: 3, capacity: 4, unlocks: ['spearman', 'dwarf'], killBonus: 10, mutation: 0.1, look: 'fort', wall: 1.95 },
-  { name: 'Fortress', cost: 45000, machines: 3, capacity: 5, unlocks: ['medic'], killBonus: 15, mutation: 0.15, look: 'fortress', wall: 2.15, tower: 0.75 },
+  { name: 'Camp', cost: 0, machines: 1, capacity: 4, unlocks: ['clone', 'boxer'], killBonus: 0, mutation: 0.05, look: 'camp', wall: 1.35 },
+  { name: 'Outpost', cost: 0, machines: 2, capacity: 4, unlocks: ['tall', 'sumo'], killBonus: 5, mutation: 0.05, look: 'outpost', wall: 1.75 },
+  { name: 'Fort', cost: 18000, machines: 3, capacity: 5, unlocks: ['spearman', 'dwarf'], killBonus: 10, mutation: 0.1, look: 'fort', wall: 1.95 },
+  { name: 'Fortress', cost: 45000, machines: 3, capacity: 6, unlocks: ['medic'], killBonus: 15, mutation: 0.15, look: 'fortress', wall: 2.15, tower: 0.75 },
 ]
 export const MACHINE = { buildAnim: 2.7, firstCloneTime: 2.6, stepOut: 0.55, protect: 0.8 }
 // Solo rivals sit around the player's level: one entry per base.
@@ -176,7 +186,7 @@ export const AI = {
   followGap: 2.2,
   closedMax: 7, // s a rival may stay shut in
   musterMax: 11,
-  brawlers: 13, // neutral Brawlers kept on the battlefield
+  brawlers: 13, // neutral Brawlers kept on the battlefield; with full armies there is no room for more
   brawlerRespawn: 1.4,
 }
 
@@ -184,7 +194,7 @@ export const AI = {
 export const ECONOMY = {
   startCash: 30,
   heroKill: 60,
-  cloneKill: 35,
+  cloneKill: 60,
   finishBonus: 20,
   streakWindow: 7,
   streakStep: 0.25,
@@ -192,12 +202,27 @@ export const ECONOMY = {
   multiKillWindow: 3.2,
 }
 export const TUTORIAL = { brawlers: 5, celebrate: 3.4 }
+// kind: what counts (sim/rewards.js). Saves hold a goal's number: only ever add at the end.
 export const GOALS = [
-  { kills: 10, reward: { weapon: 'katana' } },
-  { kills: 25, reward: { cash: 500 } },
-  { kills: 50, reward: { cash: 1200 } },
-  { kills: 100, reward: { cash: 3000 } },
-] // after the last one the final goal repeats
+  { kind: 'kills', n: 10, reward: { weapon: 'katana' } },
+  { kind: 'kills', n: 25, reward: { cash: 500 } },
+  { kind: 'kills', n: 50, reward: { cash: 1200 } },
+  { kind: 'kills', n: 100, reward: { cash: 3000 } },
+  { kind: 'revives', n: 5, reward: { cash: 2000 } },
+  { kind: 'heroes', n: 3, reward: { cash: 2500 } },
+  { kind: 'mutants', n: 1, reward: { cash: 2500 } },
+  { kind: 'cloneKills', n: 40, reward: { cash: 3000 } },
+  { kind: 'finishes', n: 20, reward: { cash: 3000 } },
+  { kind: 'kills', n: 100, reward: { cash: 3000 } },
+]
+export const GOAL_LOOP = 4 // after the last goal the list goes on from this one
+
+// --- Kill sprees, the bounty crown and the Golden Brawler ----------------------------------------
+export const SPREES = [10, 25, 50, 100] // kills without dying that everybody hears about
+export const BOUNTY = { min: 10, reward: 500 } // the longest spree wears the crown; paid for defeating them
+// A rare Brawler in the place of a plain one. hp, damage, speed, size: multiples of a Brawler's.
+// every: s from one's death to the next. grace: s in which bots leave it to the players.
+export const GOLDEN = { hp: 6, damage: 1.2, speed: 0.95, size: 1.35, reward: 500, every: [90, 150], grace: 20 }
 
 // --- The player: original values of this project's base, do not retune ------------------
 // Avatar rig, animation, movement, camera and touch controls (avatar/, camera.js, input.js, touch.js).

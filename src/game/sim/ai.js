@@ -1,6 +1,6 @@
 // AI controllers. Decisions run every few ticks (staggered); steering runs every tick and
 // only writes fighter.intent, exactly like the player's input does.
-import { AI, ATTACKS, GATE, LIFE, LIVES, SIM, WORLD } from '../config.js'
+import { AI, ATTACKS, GATE, GOLDEN, LIFE, LIVES, SIM, WORLD } from '../config.js'
 import { TAU, angleDiff } from '../core/math.js'
 import { BASES, localU, localV, regionOf, worldX, worldZ } from './layout.js'
 import { ACT } from './fighter.js'
@@ -20,6 +20,8 @@ export class AIController {
     this.attackers = new Int8Array(MAXF) // attack tokens in use per target
     this.wake = new Uint8Array(MAXF)
     this.brawlerT = 0
+    this.golden = null // { f, uid } of the Golden Brawler on the field
+    this.goldenT = this.goldenWait() // s to the next one
     for (let i = 1; i < sim.teams.length; i++) {
       const h = sim.fighters[sim.teams[i].hero]
       h.ai.modeT = i * -1.5 // stagger the opening sorties
@@ -56,8 +58,18 @@ export class AIController {
   }
 
   // --- Neutral Brawlers ----------------------------------------------------------------
+  goldenWait() {
+    const [min, max] = GOLDEN.every
+    return min + this.sim.rng() * (max - min)
+  }
   populate(dt) {
     const { sim } = this
+    const g = this.golden
+    if (g && !(g.f.alive && g.f.uid === g.uid)) {
+      this.golden = null
+      this.goldenT = this.goldenWait()
+    }
+    if (!this.golden && sim.director.tutorialDone) this.goldenT -= dt
     this.brawlerT -= dt
     if (this.brawlerT > 0) return
     let n = 0
@@ -75,8 +87,18 @@ export class AIController {
       b.act = ACT.SPAWN
       b.protect = 0.5
       sim.emit('brawlerIn', b, null, x, 0, z)
+      if (!this.golden && this.goldenT <= 0) this.gild(b)
       return
     }
+  }
+
+  // The next Brawler to arrive becomes the golden one.
+  gild(b) {
+    b.setType('', 'golden')
+    b.hp = b.maxHp = b.stats.hp
+    b.bait = this.sim.time + GOLDEN.grace
+    this.golden = { f: b, uid: b.uid }
+    this.sim.emit('golden', b, null, b.x, 1, b.z)
   }
 
   // --- Targets ----------------------------------------------------------------------------
@@ -87,6 +109,8 @@ export class AIController {
       if (t.team === 0 && !f.tutorial && f.lastAttacker !== t.id) return false
       if (f.team === 0 && !t.tutorial && t.lastAttacker !== this.sim.player.id) return false
     }
+    // The Golden Brawler is the players' to find first; bots only defend themselves.
+    if (t.bait > this.sim.time && f.team >= 0 && director.isBot(f.team) && f.lastAttacker !== t.id) return false
     return true
   }
   pickTarget(f, range, leader) {

@@ -100,7 +100,7 @@ export const knobs = { cashMultiplier: 1, brawlers: 13 };
 
 const KNOBS = [
   { key: "cashMultiplier", kind: "multiplier", group: "reward", role: "coins", label: "Cash multiplier", describe: "Multiplies the cash from every elimination", min: 0, max: 5, default: 1, tags: ["generous"], visible: true },
-  { key: "brawlers", kind: "number", group: "spawn", role: "bonusSpawn", label: "Brawlers", describe: "Neutral Brawlers on the battlefield", min: 6, max: 20, step: 1, default: 13, tags: ["chaotic"], visible: true },
+  { key: "brawlers", kind: "number", group: "spawn", role: "bonusSpawn", label: "Brawlers", describe: "Neutral Brawlers on the battlefield", min: 6, max: 13, step: 1, default: 13, tags: ["chaotic"], visible: true },
 ];
 
 let started = false;
@@ -125,7 +125,7 @@ export function startPlatform(): void {
     if (!r) return;
     const num = (v: unknown, def: number, min: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def);
     knobs.cashMultiplier = num(r.knobs?.cashMultiplier, 1, 0, 5);
-    knobs.brawlers = num(r.knobs?.brawlers, 13, 6, 20);
+    knobs.brawlers = num(r.knobs?.brawlers, 13, 6, 13);
   }, 60_000).unref();
 }
 

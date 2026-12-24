@@ -8,7 +8,8 @@ import { ACT, Fighter } from './fighter.js'
 import { clearBetween, collide } from './nav.js'
 import { AIController } from './ai.js'
 import { Director } from './director.js'
-import { clearBase, cloneName, nearBoard, checkEvolve, refreshBlocks, rollMutation, SLOTS, teamPadAt, usedCapacity } from './base.js'
+import { clearBase, cloneName, nearBoard, checkEvolve, refreshBlocks, rollMutation, SLOTS, teamPadAt, trainingOf, TYPE_KEYS, usedCapacity } from './base.js'
+import { isGolden } from './rewards.js'
 
 const CELL = 4
 const GRID = 48
@@ -25,7 +26,8 @@ export class Sim {
     this.next = new Int16Array(MAXF)
     this.found = new Int16Array(MAXF) // result buffer of query()
     this.events = Array.from({ length: 256 }, () => ({ type: '' }))
-    this.teams = TEAMS.map((t, i) => ({ index: i, name: t.name, hero: -1, cash: 0, kills: 0, level: 0, capacity: 0, owned: 0, cauldron: false }))
+    this.teams = TEAMS.map((t, i) => ({ index: i, name: t.name, hero: -1, cash: 0, kills: 0, level: 0, capacity: 0, owned: 0, cauldron: false, brews: -1, training: new Uint8Array(TYPE_KEYS.length), spree: 0 }))
+    this.crown = -1 // team whose hero has the longest kill spree
     this.gates = BASES.map(() => ({}))
     this.machines = BASES.map(() => Array.from({ length: SLOTS }, () => ({}))) // [team][slot]
     this.blocks = BASES.map(() => [])
@@ -49,7 +51,8 @@ export class Sim {
       f.reset('clone', -1, 0, 0, 0, 1)
       f.active = false
     }
-    for (const [i, t] of this.teams.entries()) Object.assign(t, { name: TEAMS[i].name, cash: 0, kills: 0 })
+    for (const [i, t] of this.teams.entries()) Object.assign(t, { name: TEAMS[i].name, cash: 0, kills: 0, spree: 0 })
+    this.crown = -1
     for (const g of this.gates) Object.assign(g, { want: false, p: 0, solid: true, latched: true, locked: false, closedFor: 0 })
     for (let i = 0; i < this.teams.length; i++) clearBase(this, i)
 
@@ -103,7 +106,7 @@ export class Sim {
 
   nameOf(f) {
     if (!f) return ''
-    if (f.kind === 'brawler') return 'Brawler'
+    if (f.kind === 'brawler') return isGolden(f) ? 'Golden Brawler' : 'Brawler'
     if (f.kind === 'hero') return this.teams[f.team].name
     return f.team === 0 ? `Your ${cloneName(f)}` : `${this.teams[f.team].name}'s ${cloneName(f)}`
   }
@@ -317,7 +320,7 @@ export class Sim {
       m.progress = 1 // pool momentarily full: retry next tick
       return
     }
-    c.setType(m.type, rollMutation(this, i))
+    c.setType(m.type, rollMutation(this, i), trainingOf(this.teams[i], m.type))
     c.hp = c.maxHp = c.stats.hp
     c.machine = s
     m.progress = 0
@@ -329,6 +332,7 @@ export class Sim {
     c.kx = b.fx * 5
     c.kz = b.fz * 5
     this.emit('cloneOut', c, null, c.x, 1, c.z, 0, 0, i)
+    if (c.mut) this.director.onDeed(i, 'mutants')
   }
   freeSlot(team, me) {
     for (let s = 0; ; s++) {
@@ -775,6 +779,7 @@ export class Sim {
     t.hurtT = 0
     t.kx = t.kz = 0
     this.emit('revived', t, f, t.x, 0.6, t.z)
+    if (f.kind === 'hero') this.director.onDeed(f.team, 'revives')
   }
   stopRevive(f) {
     const t = this.fighters[f.reviving]

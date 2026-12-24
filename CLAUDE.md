@@ -4,7 +4,7 @@ Frontend lives at `../Ragdoll-tycoon`. Colyseus 0.18, Node >= 22. `npm start` (p
 
 - One room, `ragdoll` (`src/rooms/BattleRoom.ts`), 5 players, one per base; bots play the empty bases. The server runs the game's simulation (`src/game/`) and sends a binary snapshot 20 times a second; players move themselves (bounded) and everything else is decided here.
 - `src/game/` is a COPY of the frontend's `config.js`, `core/math.js` and `sim/`. Never edit it here: change the frontend, then `npm run sync` and commit both.
-- Base purchases (`evolve`, `buy`, `assign`) are only requests: `src/game/sim/base.js` checks cash, level, ownership and slot. The reply is a `base` message.
+- Base purchases (`evolve`, `buy`, `train`, `assign`) are only requests: `src/game/sim/base.js` checks cash, level, ownership and slot. The reply is a `base` message.
 - Wire format: `src/game/sim/protocol.js`. Frontend and server must be deployed together when it changes. Each client sees the world turned so its own base is base 0.
 - `ROOM_MAX_CLIENTS` in `src/constants.ts` is read by the deploy workflow as `roomSize`.
 - `src/db.ts`: saves signed-in players (verified Bloxity id) when `MONGODB_URI` is set. Guests are not stored. A Bloxity guest's save (`carriedFrom`) is copied into one account only (`usedBy`).

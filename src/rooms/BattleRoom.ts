@@ -8,7 +8,7 @@ import { knobs, report, startPlatform, verifyAd, verifyToken, type Identity, typ
 import { newTicket, park, take, track } from "../resume.js";
 import { AI, ECONOMY, SIM, WORLD } from "../game/config.js";
 import { Sim } from "../game/sim/sim.js";
-import { assignClone, buyClone, evolve, nearBoard } from "../game/sim/base.js";
+import { assignClone, buyClone, evolve, nearBoard, trainClone, trainingCode } from "../game/sim/base.js";
 import { BOT_NAMES, MpDirector } from "../game/sim/mpdirector.js";
 import { copyEvent, encodeSnapshot } from "../game/sim/protocol.js";
 
@@ -145,6 +145,10 @@ export class BattleRoom extends Room {
       const h = this.hero(client);
       if (h) this.answer(client, "bought", buyClone(this.sim, h.team, type as string));
     },
+    train: (client: Client, type: unknown) => {
+      const h = this.hero(client);
+      if (h) this.answer(client, "trained", trainClone(this.sim, h.team, type as string));
+    },
     assign: (client: Client, m: any) => {
       const h = this.hero(client);
       if (h) this.answer(client, "assigned", assignClone(this.sim, h.team, m?.slot, m?.type));
@@ -273,11 +277,12 @@ export class BattleRoom extends Room {
 
   private sendTeams(only?: Client) {
     const teams = this.sim.teams.map((t: any) => [t.cash, t.kills]);
+    const training = this.sim.teams.map(trainingCode);
     for (const c of only ? [only] : this.clients) {
       const s = this.sessions.get(c.sessionId);
       if (!s?.ready) continue;
       const me = this.mp.seats[s.seat];
-      c.send("teams", { teams, me: { stage: me.stage, goal: me.goal, goalKills: me.goalKills, owned: this.sim.teams[s.seat].owned } });
+      c.send("teams", { teams, training, me: { stage: me.stage, goal: me.goal, goalKills: me.goalKills, owned: this.sim.teams[s.seat].owned } });
     }
   }
 

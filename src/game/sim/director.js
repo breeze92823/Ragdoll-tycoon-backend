@@ -1,7 +1,8 @@
 // Tutorial, goals, rewards and saving: the rules around the fighting.
-import { ECONOMY, GOALS, MACHINE, TUTORIAL, WEAPONS, WORLD } from '../config.js'
+import { ECONOMY, MACHINE, TUTORIAL, WEAPONS, WORLD } from '../config.js'
 import { BASES, worldX, worldZ } from './layout.js'
 import { ACT } from './fighter.js'
+import { countGoal, goalAt, goalProgress, goalText, killKinds, settleDeath } from './rewards.js'
 import { botBase, buildCauldron, GUIDE, guideStage, isGuide, levelOf, loadBase, onCauldronPad, packBase } from './base.js'
 
 export const STAGE = { PAD: 'pad', BUILD: 'build', CLONE: 'clone', FIGHT: 'fight', CELEBRATE: 'celebrate', GOALS: 'goals' }
@@ -24,10 +25,10 @@ export function describe(o, stage, goal, goalKills, weapon) {
   o.reward = ''
   o.text = TEXT[stage] ?? ''
   if (stage !== STAGE.GOALS) return
-  const g = GOALS[Math.min(goal, GOALS.length - 1)]
-  o.text = `Get ${g.kills} kills`
-  o.value = Math.min(goalKills, g.kills)
-  o.max = g.kills
+  const g = goalAt(goal)
+  o.text = goalText(g)
+  o.value = Math.min(goalKills, g.n)
+  o.max = g.n
   o.reward = g.reward.weapon && weapon !== g.reward.weapon ? g.reward.weapon : 'cash'
 }
 
@@ -59,7 +60,7 @@ export class Director {
       you.cash = Math.max(0, save.cash | 0)
       you.kills = Math.max(0, save.kills | 0)
       this.goal = Math.max(0, save.goal | 0)
-      this.goalKills = Math.max(0, save.goalKills | 0)
+      this.goalKills = goalProgress(this.goal, Math.max(0, save.goalKills | 0))
       if (WEAPONS[save.weapon]) sim.player.weapon = save.weapon
       loadBase(sim, 0, save)
       this.tutorialDone = true
@@ -79,8 +80,8 @@ export class Director {
     return this.tutorialDone
   }
 
-  currentGoal() {
-    return GOALS[Math.min(this.goal, GOALS.length - 1)]
+  isBot(i) {
+    return i !== 0
   }
 
   setStage(s) {
@@ -161,6 +162,10 @@ export class Director {
         sim.emit('objective')
       }
     }
+    for (const { text, v } of settleDeath(sim, t, team, byHero)) {
+      sim.teams[team].cash += v
+      if (team === 0) sim.emit('bonus', t, null, t.x, 1, t.z, 0, 0, v, false, text)
+    }
     if (team >= 0) {
       const tm = sim.teams[team]
       if (byHero) tm.kills++
@@ -177,6 +182,7 @@ export class Director {
       const cash = ECONOMY.cloneKill + levelOf(you).killBonus
       you.cash += cash
       sim.emit('cash', t, null, t.x, 1, t.z, 0, 0, cash, false)
+      this.count(killKinds(t, byHero, finished))
       return
     }
     this.streak = this.streakT > 0 ? Math.min(ECONOMY.streakMax, this.streak + ECONOMY.streakStep) : 1
@@ -188,20 +194,24 @@ export class Director {
     sim.emit('cash', t, sim.player, t.x, 1, t.z, 0, 0, cash, true)
     sim.emit('streak', null, null, 0, 0, 0, 0, 0, this.streak)
     if (this.multi > 1) sim.emit('multi', null, null, 0, 0, 0, 0, 0, this.multi)
+    this.count(killKinds(t, byHero, finished))
+  }
+
+  // Something other than a kill that may count toward the goal: 'revives', 'mutants'.
+  onDeed(team, kind) {
+    if (team === 0) this.count([kind])
+  }
+  count(kinds) {
     if (!this.tutorialDone) return
-    this.goalKills++
-    const g = this.currentGoal()
-    if (this.goalKills >= g.kills) {
-      this.goal++
-      this.goalKills = 0
-      if (g.reward.weapon && sim.player.weapon !== g.reward.weapon) {
-        sim.player.weapon = g.reward.weapon
-        sim.emit('weapon', sim.player, null, sim.player.x, 1, sim.player.z, 0, 0, 0, false, g.reward.weapon)
-      } else {
-        const c = g.reward.cash ?? 500
-        you.cash += c
-        sim.emit('goal', sim.player, null, sim.player.x, 1, sim.player.z, 0, 0, c)
-      }
+    const { sim } = this
+    const p = sim.player
+    const won = countGoal(this, kinds, p.weapon)
+    if (won?.weapon) {
+      p.weapon = won.weapon
+      sim.emit('weapon', p, null, p.x, 1, p.z, 0, 0, 0, false, won.weapon)
+    } else if (won) {
+      sim.teams[0].cash += won.cash
+      sim.emit('goal', p, null, p.x, 1, p.z, 0, 0, won.cash)
     }
     describe(this.objective, this.stage, this.goal, this.goalKills, sim.player.weapon)
     sim.emit('objective')

@@ -179,6 +179,49 @@ describe("battle room", () => {
     assert.deepStrictEqual(snap.machines[4].map((m: any) => m.type), ["boxer", "tall", ""]);
   });
 
+  it("trains clones, tells everyone, and keeps it for the next visit", async () => {
+    const docs = new Map<string, any>([["dev-drill", { _id: "dev-drill", tutorialDone: true, cash: 6000, goal: 3, baseLevel: 1, clones: ["clone", "boxer"], machines: ["clone", "boxer"], cauldron: true, brews: 2 }]]);
+    __setPlayersForTest({
+      findOne: async (q: any): Promise<any> => docs.get(q._id) ?? null,
+      updateOne: async (q: any, u: any): Promise<void> => void docs.set(q._id, { ...docs.get(q._id), ...u.$set }),
+    } as any);
+    try {
+      const room: any = await colyseus.createRoom("ragdoll", {});
+      const a = await colyseus.connectTo(room, { devId: "dev-drill" });
+      const ga = listen(a);
+      const b = await colyseus.connectTo(room, {});
+      const gb = listen(b);
+      await sleep(250);
+      const ask = async (m?: unknown) => {
+        ga.base = null;
+        a.send("train", m);
+        await sleep(90);
+        return ga.base;
+      };
+      assert.deepStrictEqual(await ask("boxer"), { done: "trained" });
+      assert.deepStrictEqual(await ask("boxer"), { done: "trained" });
+      assert.deepStrictEqual(await ask("boxer"), { refused: "cash" });
+      assert.deepStrictEqual(await ask("medic"), { refused: "unowned" });
+      assert.deepStrictEqual(await ask({ x: 1 }), { refused: "unknown" });
+      await sleep(300);
+      assert.strictEqual(ga.teams.training[0][1], "2");
+      assert.strictEqual(gb.teams.training[0][1], "2", "the others see it too");
+      await a.leave();
+      await sleep(200);
+      assert.deepStrictEqual(docs.get("dev-drill").training, { boxer: 2 });
+      assert.ok(Number.isInteger(docs.get("dev-drill").brews));
+      const again = await colyseus.connectTo(room, { devId: "dev-drill" });
+      listen(again);
+      await sleep(250);
+      assert.strictEqual(room.sim.teams[0].training[1], 2);
+      again.send("reset");
+      await sleep(150);
+      assert.deepStrictEqual(docs.get("dev-drill").training, {}, "a restart wipes it");
+    } finally {
+      __setPlayersForTest(null);
+    }
+  });
+
   it("saves the base, and loads saves from before bases existed", async () => {
     const old = { _id: "dev-old", tutorialDone: true, cash: 640, kills: 33, goal: 1, goalKills: 4, weapon: "katana" };
     const docs = new Map<string, any>([["dev-old", old]]);

@@ -31,6 +31,7 @@ export class Fighter {
     this.report = null // its latest reported position
     this.hold = 0 // sim time until which a dead hero waits (rewarded revive)
     this.tutorial = false
+    this.bait = 0 // sim time until which bots leave the Golden Brawler to the players
     this.weapon = 'longsword'
     this.x = this.px = x
     this.z = this.pz = z
@@ -106,11 +107,11 @@ export class Fighter {
     a.slot = 0
   }
 
-  // Makes this clone a Boxer, a Golden Sumo...
-  setType(type, mut = '') {
+  // Makes this clone a Boxer, a Golden Sumo... or a Brawler the Golden Brawler.
+  setType(type, mut = '', level = 0) {
     this.type = type
     this.mut = mut
-    this.stats = statsOf(this.kind, type, mut)
+    this.stats = statsOf(this.kind, type, mut, level)
     this.radius = this.stats.radius
   }
 
