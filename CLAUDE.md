@@ -8,4 +8,4 @@ Frontend lives at `../Ragdoll-tycoon`. Colyseus 0.18, Node >= 22. `npm start` (p
 - `ROOM_MAX_CLIENTS` in `src/constants.ts` is read by the deploy workflow as `roomSize`.
 - `src/db.ts`: saves signed-in players (verified Bloxity id) when `MONGODB_URI` is set. Guests are not stored.
 - `src/bloxity.ts`: token and ad verification, stats, leaderboards, badges, events, video rewards, room list. Reporting is off without `BLOXITY_REPORT_TOKEN` + `BLOXITY_GAME_ID` (injected by hosting). Outside production the ad token `dev` and `devId` are accepted for testing.
-- Deploy: push to `main` (prod) or `dev`. The git remote still points at another game's repository: change it before pushing, and set the `LEGION_GAME_ID` / `LEGION_DEPLOY_TOKEN` repo secrets for `ragdoll-tycoon`.
+- Deploy: push to `main` (prod) or `dev`. Needs the `LEGION_GAME_ID` (`ragdoll-tycoon`) repo variable or secret and the `LEGION_DEPLOY_TOKEN` secret.
