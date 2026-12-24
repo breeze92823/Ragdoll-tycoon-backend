@@ -3,6 +3,7 @@ import type { ColyseusTestServer } from "@colyseus/testing";
 
 import type appConfig from "../src/app.config.js";
 import { ROOM_MAX_CLIENTS } from "../src/constants.js";
+import { __setPlayersForTest } from "../src/db.js";
 import { decodeSnapshot, toServer } from "../src/game/sim/protocol.js";
 import { testServer } from "./server.js";
 
@@ -40,7 +41,7 @@ describe("battle room", () => {
     const mine = heroes.find((f: any) => f.team === 0);
     assert.ok(mine.player, "seat 1 is rotated to team 0");
     assert.ok(Math.abs(mine.x) < 2 && mine.z > 30, "and to the local base");
-    assert.strictEqual(gb.teams.teams[1][0], 250, "a guest keeps the cash their browser had");
+    assert.strictEqual(gb.teams.teams[1][0], 250, "a player with nothing stored keeps what their page held");
   });
 
   it("moves a player where they report, within bounds, and swings for them", async () => {
@@ -86,6 +87,32 @@ describe("battle room", () => {
     await sleep(200);
     assert.strictEqual(room.sim.fighters[room.sim.teams[0].hero].player, false);
     assert.strictEqual(gb.roster.filter((r: any) => r.human).length, 1);
+  });
+
+  it("keeps progress and settings on the server, and wipes them on restart", async () => {
+    const docs = new Map<string, any>([["dev-kim", { _id: "dev-kim", tutorialDone: true, cash: 900, settings: { music: 0.2 } }]]);
+    __setPlayersForTest({
+      findOne: async (q: any) => docs.get(q._id) ?? null,
+      updateOne: async (q: any, u: any) => void docs.set(q._id, { ...docs.get(q._id), ...u.$set }),
+    } as any);
+    try {
+      const room: any = await colyseus.createRoom("ragdoll", {});
+      const a = await colyseus.connectTo(room, { devId: "dev-kim", save: { tutorialDone: true, cash: 5 }, settings: { sfx: 9 } });
+      let wiped = false;
+      a.onMessage("reset", () => (wiped = true));
+      const g = listen(a);
+      await sleep(400);
+      assert.strictEqual(g.teams.teams[0][0], 900, "the stored save wins");
+      assert.deepStrictEqual(g.welcome.settings, { music: 0.2, sfx: 1 });
+      a.send("settings", { quality: "low", junk: 1 });
+      a.send("reset");
+      await sleep(150);
+      assert.ok(wiped);
+      assert.strictEqual(docs.get("dev-kim").tutorialDone, false);
+      assert.deepStrictEqual(docs.get("dev-kim").settings, { music: 0.2, sfx: 1, quality: "low" });
+    } finally {
+      __setPlayersForTest(null);
+    }
   });
 
   it("pays a video item only after enough verified videos", async () => {

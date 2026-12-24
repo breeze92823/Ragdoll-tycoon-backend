@@ -13,6 +13,7 @@ export interface PlayerDoc {
   weapon?: string;
   playtime?: number;
   videoProgress?: number;
+  settings?: Record<string, number | string | boolean>;
   updatedAt?: Date;
 }
 

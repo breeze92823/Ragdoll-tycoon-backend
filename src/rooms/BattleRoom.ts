@@ -19,6 +19,7 @@ interface Session {
   walk: string;
   playtime: number;
   videoProgress: number;
+  settings: Record<string, number | string | boolean>;
   joinedAt: number;
   ready: boolean;
   lastAttack: number;
@@ -29,6 +30,14 @@ interface Session {
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const clamp = (v: unknown, max: number) => (finite(v) ? Math.min(max, Math.max(-max, v)) : 0);
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+// The game's own settings menu; anything else a client sends is dropped.
+const settings = (v: any) => {
+  const out: Session["settings"] = {};
+  for (const [key, min, max] of [["music", 0, 1], ["sfx", 0, 1], ["sensitivity", 0.3, 2.5]] as const) if (finite(v?.[key])) out[key] = Math.min(max, Math.max(min, v[key]));
+  if (["auto", "low", "medium", "high"].includes(v?.quality)) out.quality = v.quality;
+  if (typeof v?.reducedShake === "boolean") out.reducedShake = v.reducedShake;
+  return out;
+};
 const look = (v: unknown) => (typeof v === "string" && v.length <= AVATAR_MAX_LEN ? v : "");
 
 export class BattleRoom extends Room {
@@ -47,7 +56,7 @@ export class BattleRoom extends Room {
     ready: (client: Client) => {
       const s = this.sessions.get(client.sessionId);
       if (!s?.ready) return;
-      client.send("welcome", { seat: s.seat, videoProgress: s.videoProgress });
+      client.send("welcome", { seat: s.seat, videoProgress: s.videoProgress, settings: s.settings });
       client.send("roster", this.roster());
       this.sendTeams();
     },
@@ -91,6 +100,19 @@ export class BattleRoom extends Room {
     away: (client: Client, on: unknown) => {
       const s = this.sessions.get(client.sessionId);
       if (s?.ready) this.mp.away(s.seat, !!on);
+    },
+    settings: (client: Client, m: unknown) => {
+      const s = this.sessions.get(client.sessionId);
+      if (s) Object.assign(s.settings, settings(m));
+    },
+    // "Restart game": the progress is wiped here and the page reloads once it is stored.
+    reset: async (client: Client): Promise<void> => {
+      const s = this.sessions.get(client.sessionId);
+      if (!s?.ready) return;
+      this.mp.join(s.seat, null, s.name);
+      s.videoProgress = 0;
+      await this.save(s);
+      client.send("reset");
     },
     avatar: (client: Client, m: any) => {
       const s = this.sessions.get(client.sessionId);
@@ -209,7 +231,7 @@ export class BattleRoom extends Room {
     const taken = new Set([...this.sessions.values()].map((s) => s.seat));
     let seat = 0;
     while (taken.has(seat)) seat++;
-    const s: Session = { seat, userId: "", name: "Guest", chatId: "", avatar: "", walk: "", playtime: 0, videoProgress: 0, joinedAt: Date.now(), ready: false, lastAttack: 0, revives: 0, busy: false };
+    const s: Session = { seat, userId: "", name: "Guest", chatId: "", avatar: "", walk: "", playtime: 0, videoProgress: 0, settings: {}, joinedAt: Date.now(), ready: false, lastAttack: 0, revives: 0, busy: false };
     this.sessions.set(client.sessionId, s); // the seat is taken before anything is awaited
 
     const who = await verifyToken(options?.token);
@@ -238,8 +260,10 @@ export class BattleRoom extends Room {
     if (s.userId) for (const [sid, o] of this.sessions) if (o !== s && o.userId === s.userId) this.clients.find((c) => c.sessionId === sid)?.leave(4000);
     s.playtime = doc?.playtime ?? 0;
     s.videoProgress = doc?.videoProgress ?? 0;
-    // Guests (and accounts with nothing stored yet) bring what their browser kept.
-    this.mp.join(s.seat, doc ?? options?.save ?? null, s.name);
+    s.settings = { ...settings(doc?.settings), ...settings(options?.settings) };
+    // A stored save wins. Without one, a player back from a lost connection brings what their page
+    // still holds in memory.
+    this.mp.join(s.seat, doc?.tutorialDone ? doc : (options?.save ?? doc), s.name);
     s.ready = true;
     this.sendRoster();
   }
@@ -253,7 +277,7 @@ export class BattleRoom extends Room {
     if (!s.ready || !s.userId || !players) return;
     const { v, ...progress } = this.mp.serialize(s.seat);
     try {
-      await players.updateOne({ _id: s.userId }, { $set: { ...progress, username: s.name, playtime: Math.floor(this.playtime(s)), videoProgress: s.videoProgress, updatedAt: new Date() } }, { upsert: true });
+      await players.updateOne({ _id: s.userId }, { $set: { ...progress, username: s.name, playtime: Math.floor(this.playtime(s)), videoProgress: s.videoProgress, settings: s.settings, updatedAt: new Date() } }, { upsert: true });
     } catch (err) {
       console.warn("[room] save failed", err);
     }
