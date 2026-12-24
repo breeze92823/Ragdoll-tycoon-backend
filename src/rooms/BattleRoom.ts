@@ -3,9 +3,10 @@
 // Players move themselves (bounded here); everything else is decided on this side.
 import { Room, type Client } from "colyseus";
 import { AVATAR_MAX_LEN, NAME_MAX, PRIVATE_EMPTY_MS, REPORT_EVERY_MS, ROOM_MAX_CLIENTS, SAVE_EVERY_MS, SNAPSHOT_EVERY, VIDEO_ITEM } from "../constants.js";
-import { getPlayers, type PlayerDoc } from "../db.js";
-import { knobs, report, startPlatform, verifyAd, verifyToken, type Report } from "../bloxity.js";
-import { AI, SIM, WORLD } from "../game/config.js";
+import { claimGuestSave, getPlayers, type PlayerDoc } from "../db.js";
+import { knobs, report, startPlatform, verifyAd, verifyToken, type Identity, type Report } from "../bloxity.js";
+import { newTicket, park, take, track } from "../resume.js";
+import { AI, ECONOMY, SIM, WORLD } from "../game/config.js";
 import { Sim } from "../game/sim/sim.js";
 import { assignClone, buyClone, evolve, nearBoard } from "../game/sim/base.js";
 import { BOT_NAMES, MpDirector } from "../game/sim/mpdirector.js";
@@ -13,7 +14,10 @@ import { copyEvent, encodeSnapshot } from "../game/sim/protocol.js";
 
 interface Session {
   seat: number;
-  userId: string; // "" = guest: nothing is stored
+  account: string; // who they are signed in as, "" = guest
+  userId: string; // where progress is stored, "" = nowhere (a guest, or a save that could not be read)
+  auth: number; // sign-ins so far: a slow answer to an old one is dropped
+  resume: string; // ticket that gets the progress back after a lost connection
   name: string;
   chatId: string; // what Bloxity chat calls this player
   avatar: string; // Bloxity look JSON, relayed for the others to draw
@@ -39,6 +43,7 @@ const settings = (v: any) => {
   if (typeof v?.reducedShake === "boolean") out.reducedShake = v.reducedShake;
   return out;
 };
+type Progress = Partial<PlayerDoc>;
 const look = (v: unknown) => (typeof v === "string" && v.length <= AVATAR_MAX_LEN ? v : "");
 
 export class BattleRoom extends Room {
@@ -57,8 +62,47 @@ export class BattleRoom extends Room {
     ready: (client: Client) => {
       const s = this.sessions.get(client.sessionId);
       if (!s?.ready) return;
-      client.send("welcome", { seat: s.seat, videoProgress: s.videoProgress, settings: s.settings });
+      this.welcome(client, s);
       client.send("roster", this.roster());
+      this.sendTeams();
+    },
+    // Signed in, out or to another account: same connection, room and seat, other save.
+    auth: async (client: Client, m: any): Promise<void> => {
+      const s = this.sessions.get(client.sessionId);
+      if (!s?.ready) return;
+      const n = ++s.auth;
+      const current = () => this.sessions.get(client.sessionId) === s && s.auth === n;
+      const who = await this.identify(m);
+      if (!current()) return;
+      const id = who?.id ?? "";
+      if (s.account && s.account !== id) {
+        // One account's progress never carries to the next.
+        const stats = this.reports(s);
+        await this.save(s);
+        if (!current()) return;
+        void report(stats);
+        Object.assign(s, { account: "", userId: "", chatId: "", name: this.nameOf(null, m), playtime: 0, videoProgress: 0, joinedAt: Date.now() });
+        this.mp.join(s.seat, null, s.name);
+      }
+      if (who && s.account !== id) {
+        const { doc, stored } = await this.load(who);
+        if (!current()) return;
+        this.kickOthers(s, id);
+        Object.assign(s, { account: id, userId: stored ? id : "", chatId: who.dev ? "" : id, name: this.nameOf(who, m) });
+        if (doc) Object.assign(s, { playtime: doc.playtime ?? 0, joinedAt: Date.now(), settings: { ...settings(doc.settings), ...settings(m?.settings) } });
+        // An account without progress keeps what was just played here as a guest.
+        if (doc?.tutorialDone) {
+          s.videoProgress = doc.videoProgress ?? 0;
+          this.mp.join(s.seat, doc, s.name);
+        } else this.sim.teams[s.seat].name = s.name;
+        void this.save(s);
+      }
+      s.avatar = look(m?.avatar);
+      s.walk = text(m?.walk, 40);
+      this.track(s);
+      client.send("auth", { ok: !!who || !m?.token });
+      this.welcome(client, s);
+      this.sendRoster();
       this.sendTeams();
     },
     // [uid, x, y, z, yaw, vx, vz, vy, grounded]
@@ -246,45 +290,91 @@ export class BattleRoom extends Room {
     this.broadcast("roster", this.roster());
   }
 
+  private welcome(client: Client, s: Session) {
+    client.send("welcome", { seat: s.seat, videoProgress: s.videoProgress, settings: s.settings, resume: s.resume });
+  }
+
+  // Who this is according to Bloxity; null = a guest. Outside production a local test id stands in
+  // for a sign-in, so saves can be tried.
+  private async identify(options: any): Promise<(Identity & { dev?: boolean }) | null> {
+    const who = await verifyToken(options?.token);
+    if (who) return who;
+    const dev = process.env.NODE_ENV !== "production" ? text(options?.devId, 64) : "";
+    return dev ? { id: dev, name: "", carriedFrom: [], dev: true } : null;
+  }
+
+  private nameOf(who: Identity | null, options: any) {
+    return (who?.name || text(options?.name, NAME_MAX)).replace(/[<>&"'`]/g, "").slice(0, NAME_MAX) || "Guest";
+  }
+
+  // An account's save. On its first sign-in, progress made as a Bloxity guest comes along, once.
+  // stored = false: it could not be read, so it must not be overwritten either.
+  private async load(who: Identity): Promise<{ doc: PlayerDoc | null; stored: boolean; claimed: boolean }> {
+    const players = getPlayers();
+    if (!players) return { doc: null, stored: true, claimed: false };
+    try {
+      const doc = await players.findOne({ _id: who.id });
+      if (doc || !who.carriedFrom.length) return { doc, stored: true, claimed: false };
+      const guest = await claimGuestSave(players, who.carriedFrom[0], who.id);
+      return { doc: guest, stored: true, claimed: !!guest };
+    } catch (err) {
+      console.warn("[room] load failed", err);
+      return { doc: null, stored: false, claimed: false };
+    }
+  }
+
+  // One account, one seat.
+  private kickOthers(s: Session, account: string) {
+    for (const [sid, o] of this.sessions) if (o !== s && o.account === account) this.clients.find((c) => c.sessionId === sid)?.leave(4000);
+  }
+
+  private progress(s: Session): Progress {
+    const { v, ...progress } = this.mp.serialize(s.seat);
+    return { ...progress, videoProgress: s.videoProgress, playtime: Math.floor(this.playtime(s)) };
+  }
+  private track(s: Session) {
+    track(s.resume, s, s.account, () => this.progress(s));
+  }
+
   async onJoin(client: Client, options?: any) {
     this.emptyTimer?.clear();
     const taken = new Set([...this.sessions.values()].map((s) => s.seat));
     let seat = 0;
     while (taken.has(seat)) seat++;
-    const s: Session = { seat, userId: "", name: "Guest", chatId: "", avatar: "", walk: "", playtime: 0, videoProgress: 0, settings: {}, joinedAt: Date.now(), ready: false, lastAttack: 0, revives: 0, busy: false };
+    const s: Session = { seat, account: "", userId: "", auth: 0, resume: newTicket(), name: "Guest", chatId: "", avatar: "", walk: "", playtime: 0, videoProgress: 0, settings: {}, joinedAt: Date.now(), ready: false, lastAttack: 0, revives: 0, busy: false };
     this.sessions.set(client.sessionId, s); // the seat is taken before anything is awaited
 
-    const who = await verifyToken(options?.token);
-    // Outside production a local test id stands in for a sign-in, so saves can be tried.
-    const dev = !who && process.env.NODE_ENV !== "production" ? text(options?.devId, 64) : "";
-    s.userId = who?.id ?? dev;
-    s.chatId = who?.id ?? "";
-    s.name = (who?.name ?? text(options?.name, NAME_MAX)).replace(/[<>&"'`]/g, "").slice(0, NAME_MAX) || "Guest";
+    const who = await this.identify(options);
+    s.account = who?.id ?? "";
+    s.chatId = who && !who.dev ? who.id : "";
+    s.name = this.nameOf(who, options);
     s.avatar = look(options?.avatar);
     s.walk = text(options?.walk, 40);
 
-    let doc: PlayerDoc | null = null;
-    const players = getPlayers();
-    if (s.userId && players) {
-      try {
-        doc = await players.findOne({ _id: s.userId });
-        // First sign-in: progress made as a guest comes along, once.
-        if (!doc && who?.carriedFrom.length) doc = await players.findOne({ _id: who.carriedFrom[0] });
-      } catch (err) {
-        console.warn("[room] load failed", err);
-        s.userId = ""; // never overwrite a save that could not be read
-      }
-    }
+    const { doc, stored, claimed } = who ? await this.load(who) : { doc: null, stored: false, claimed: false };
     if (this.sessions.get(client.sessionId) !== s) return; // left meanwhile
-    // One account, one seat.
-    if (s.userId) for (const [sid, o] of this.sessions) if (o !== s && o.userId === s.userId) this.clients.find((c) => c.sessionId === sid)?.leave(4000);
-    s.playtime = doc?.playtime ?? 0;
-    s.videoProgress = doc?.videoProgress ?? 0;
+    if (stored) s.userId = s.account;
+    if (s.account) this.kickOthers(s, s.account);
+    // Progress only ever comes from this side: the stored save, else what the server still holds
+    // from a lost connection. A page may say no more than that its opening fight is won, which is
+    // worth a new base.
+    let save: Progress | null = doc;
+    if (!doc?.tutorialDone) {
+      const back = take<Progress>(options?.resume, s.account);
+      if (back) {
+        s.resume = options.resume;
+        for (const [sid, o] of this.sessions) if (o !== s && o.resume === s.resume) this.clients.find((c) => c.sessionId === sid)?.leave(4000); // the dead link
+      }
+      if (back?.tutorialDone) save = back;
+      else if (options?.tutorialDone === true) save = { tutorialDone: true, cash: ECONOMY.startCash };
+    }
+    s.playtime = doc?.playtime ?? save?.playtime ?? 0;
+    s.videoProgress = save?.videoProgress ?? doc?.videoProgress ?? 0;
     s.settings = { ...settings(doc?.settings), ...settings(options?.settings) };
-    // A stored save wins. Without one, a player back from a lost connection brings what their page
-    // still holds in memory.
-    this.mp.join(s.seat, doc?.tutorialDone ? doc : (options?.save ?? doc), s.name);
+    this.mp.join(s.seat, save, s.name);
+    this.track(s);
     s.ready = true;
+    if (claimed) void this.save(s);
     this.sendRoster();
   }
 
@@ -295,9 +385,8 @@ export class BattleRoom extends Room {
   private async save(s: Session): Promise<void> {
     const players = getPlayers();
     if (!s.ready || !s.userId || !players) return;
-    const { v, ...progress } = this.mp.serialize(s.seat);
     try {
-      await players.updateOne({ _id: s.userId }, { $set: { ...progress, username: s.name, playtime: Math.floor(this.playtime(s)), videoProgress: s.videoProgress, settings: s.settings, updatedAt: new Date() } }, { upsert: true });
+      await players.updateOne({ _id: s.userId }, { $set: { ...this.progress(s), username: s.name, settings: s.settings, updatedAt: new Date() } }, { upsert: true });
     } catch (err) {
       console.warn("[room] save failed", err);
     }
@@ -313,6 +402,7 @@ export class BattleRoom extends Room {
     const s = this.sessions.get(client.sessionId);
     if (!s) return;
     if (s.ready) {
+      park(s.resume, s);
       const stats = this.reports(s);
       await this.save(s);
       void report(stats);

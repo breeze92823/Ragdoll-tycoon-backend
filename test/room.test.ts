@@ -4,7 +4,7 @@ import type { ColyseusTestServer } from "@colyseus/testing";
 import type appConfig from "../src/app.config.js";
 import { ROOM_MAX_CLIENTS } from "../src/constants.js";
 import { __setPlayersForTest } from "../src/db.js";
-import { CLONE_TYPES } from "../src/game/config.js";
+import { CLONE_TYPES, ECONOMY } from "../src/game/config.js";
 import { BASES, worldX, worldZ } from "../src/game/sim/layout.js";
 import { decodeSnapshot, toServer } from "../src/game/sim/protocol.js";
 import { testServer } from "./server.js";
@@ -31,7 +31,7 @@ describe("battle room", () => {
     assert.strictEqual(ROOM_MAX_CLIENTS, 5);
     const a = await colyseus.connectTo(room, { name: "Ann" });
     const ga = listen(a);
-    const b = await colyseus.connectTo(room, { name: "Bo", save: { tutorialDone: true, cash: 250, kills: 3 } });
+    const b = await colyseus.connectTo(room, { name: "Bo", tutorialDone: true, save: { tutorialDone: true, cash: 99999, kills: 500, baseLevel: 3 } });
     const gb = listen(b);
     await sleep(400);
     assert.strictEqual(ga.roster.filter((r: any) => r.human).length, 2);
@@ -43,7 +43,9 @@ describe("battle room", () => {
     const mine = heroes.find((f: any) => f.team === 0);
     assert.ok(mine.player, "seat 1 is rotated to team 0");
     assert.ok(Math.abs(mine.x) < 2 && mine.z > 30, "and to the local base");
-    assert.strictEqual(gb.teams.teams[1][0], 250, "a player with nothing stored keeps what their page held");
+    assert.deepStrictEqual(gb.teams.teams[1], [ECONOMY.startCash, 0], "progress sent by a page is ignored");
+    assert.strictEqual(room.sim.teams[1].level, 0);
+    assert.strictEqual(gb.teams.me.stage, "cauldron", "but the opening fight is not repeated");
   });
 
   it("moves a player where they report, within bounds, and swings for them", async () => {
@@ -137,7 +139,8 @@ describe("battle room", () => {
 
   it("decides every base purchase itself and sends it to everyone", async () => {
     const room: any = await colyseus.createRoom("ragdoll", {});
-    const a = await colyseus.connectTo(room, { save: { tutorialDone: true, cash: 100, clones: ["clone", "boxer"], machines: ["clone"], cauldron: true } });
+    const a = await colyseus.connectTo(room, { tutorialDone: true });
+    room.mp.join(0, { tutorialDone: true, cash: 100, clones: ["clone", "boxer"], machines: ["clone"], cauldron: true }, "Ann");
     const ga = listen(a);
     const b = await colyseus.connectTo(room, {});
     const gb = listen(b);
@@ -205,7 +208,7 @@ describe("battle room", () => {
 
   it("pays a video item only after enough verified videos", async () => {
     const room: any = await colyseus.createRoom("ragdoll", {});
-    const a = await colyseus.connectTo(room, { save: { tutorialDone: true, cash: 0 } });
+    const a = await colyseus.connectTo(room, { tutorialDone: true });
     listen(a);
     await sleep(150);
     for (let i = 0; i < 3; i++) {

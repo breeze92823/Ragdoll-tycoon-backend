@@ -7,6 +7,7 @@ Frontend lives at `../Ragdoll-tycoon`. Colyseus 0.18, Node >= 22. `npm start` (p
 - Base purchases (`evolve`, `buy`, `assign`) are only requests: `src/game/sim/base.js` checks cash, level, ownership and slot. The reply is a `base` message.
 - Wire format: `src/game/sim/protocol.js`. Frontend and server must be deployed together when it changes. Each client sees the world turned so its own base is base 0.
 - `ROOM_MAX_CLIENTS` in `src/constants.ts` is read by the deploy workflow as `roomSize`.
-- `src/db.ts`: saves signed-in players (verified Bloxity id) when `MONGODB_URI` is set. Guests are not stored.
+- `src/db.ts`: saves signed-in players (verified Bloxity id) when `MONGODB_URI` is set. Guests are not stored. A Bloxity guest's save (`carriedFrom`) is copied into one account only (`usedBy`).
+- Progress is never accepted from a page (only `tutorialDone`, worth a new base). `src/resume.ts` holds a dropped player's progress in memory for 5 minutes; the page gets it back with a ticket. Signing in or out is the `auth` message on the same connection, so nobody changes room.
 - `src/bloxity.ts`: token and ad verification, stats, leaderboards, badges, events, video rewards, room list. Reporting is off without `BLOXITY_REPORT_TOKEN` + `BLOXITY_GAME_ID` (injected by hosting). Outside production the ad token `dev` and `devId` are accepted for testing.
 - Deploy: push to `main` (prod) or `dev`. Needs the `LEGION_GAME_ID` (`ragdoll-tycoon`) repo variable or secret and the `LEGION_DEPLOY_TOKEN` secret.

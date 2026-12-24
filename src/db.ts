@@ -19,6 +19,7 @@ export interface PlayerDoc {
   videoProgress?: number;
   settings?: Record<string, number | string | boolean>;
   updatedAt?: Date;
+  usedBy?: string; // a guest save that was copied into this account
 }
 
 let players: Collection<PlayerDoc> | null = null;
@@ -37,6 +38,13 @@ export async function connectDb(): Promise<void> {
 }
 
 export const getPlayers = () => players;
+
+// A guest's save, for the account they signed in to. It goes to one account only; the same account
+// may ask again, in case the server stopped before the copy was stored.
+export async function claimGuestSave(from: Collection<PlayerDoc>, guest: string, account: string): Promise<PlayerDoc | null> {
+  if (guest === account) return null;
+  return from.findOneAndUpdate({ _id: guest, tutorialDone: true, $or: [{ usedBy: { $exists: false } }, { usedBy: account }] }, { $set: { usedBy: account } });
+}
 
 // Test-only.
 export function __setPlayersForTest(fake: Collection<PlayerDoc> | null): void {
