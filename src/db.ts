@@ -26,6 +26,7 @@ export interface PlayerDoc {
 }
 
 let players: Collection<PlayerDoc> | null = null;
+let settings: Collection<{ _id: string } & Record<string, unknown>> | null = null; // live settings, e.g. feature switches
 
 export async function connectDb(): Promise<void> {
   const uri = process.env.MONGODB_URI;
@@ -34,6 +35,7 @@ export async function connectDb(): Promise<void> {
     const client = new MongoClient(uri, { serverSelectionTimeoutMS: 5000 });
     await client.connect();
     players = client.db().collection<PlayerDoc>("players");
+    settings = client.db().collection("settings");
     console.log("[db] connected");
   } catch (err) {
     console.warn("[db] connect failed: progress will not persist", err);
@@ -41,6 +43,7 @@ export async function connectDb(): Promise<void> {
 }
 
 export const getPlayers = () => players;
+export const getSettings = () => settings;
 
 // A guest's save, for the account they signed in to. It goes to one account only; the same account
 // may ask again, in case the server stopped before the copy was stored.
@@ -52,4 +55,7 @@ export async function claimGuestSave(from: Collection<PlayerDoc>, guest: string,
 // Test-only.
 export function __setPlayersForTest(fake: Collection<PlayerDoc> | null): void {
   players = fake;
+}
+export function __setSettingsForTest(fake: typeof settings): void {
+  settings = fake;
 }

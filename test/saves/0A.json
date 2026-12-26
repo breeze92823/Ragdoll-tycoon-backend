@@ -1,0 +1,723 @@
+{
+ "release": "0A",
+ "commit": "3e5c194213632b5e2ef39c8b5ee75f1bef128ebb",
+ "day": 1798286400000,
+ "seed": 5,
+ "samples": {
+  "new-player": {
+   "save": {
+    "tutorialDone": false,
+    "cash": 30,
+    "kills": 0,
+    "goal": 0,
+    "goalKills": 0,
+    "weapon": "longsword",
+    "daily": {
+     "day": 20813,
+     "quests": [
+      {
+       "id": "kills",
+       "n": 0
+      },
+      {
+       "id": "armies",
+       "n": 0
+      },
+      {
+       "id": "trophies",
+       "n": 0
+      }
+     ],
+     "chest": 0,
+     "chestDay": -1
+    },
+    "baseLevel": 0,
+    "clones": [
+     "clone"
+    ],
+    "machines": [
+     "clone",
+     "",
+     ""
+    ],
+    "cauldron": false,
+    "brews": -1,
+    "training": {},
+    "username": "Tester",
+    "settings": {
+     "music": 0.6,
+     "sfx": 0.8,
+     "quality": "auto"
+    },
+    "playtime": 40,
+    "videoProgress": 1,
+    "updatedAt": "2026-12-26T11:00:00.000Z"
+   },
+   "room": {
+    "v": 2,
+    "tutorialDone": false,
+    "cash": 30,
+    "kills": 0,
+    "goal": 0,
+    "goalKills": 0,
+    "weapon": "longsword",
+    "daily": {
+     "day": 20813,
+     "quests": [
+      {
+       "id": "kills",
+       "n": 0
+      },
+      {
+       "id": "armies",
+       "n": 0
+      },
+      {
+       "id": "trophies",
+       "n": 0
+      }
+     ],
+     "chest": 0,
+     "chestDay": -1
+    },
+    "baseLevel": 0,
+    "clones": [
+     "clone"
+    ],
+    "machines": [
+     "clone",
+     "",
+     ""
+    ],
+    "cauldron": false,
+    "brews": -1,
+    "training": {}
+   },
+   "solo": {
+    "v": 2,
+    "tutorialDone": false,
+    "cash": 30,
+    "kills": 0,
+    "goal": 0,
+    "goalKills": 0,
+    "weapon": "longsword",
+    "baseLevel": 0,
+    "clones": [
+     "clone"
+    ],
+    "machines": [
+     "clone",
+     "",
+     ""
+    ],
+    "cauldron": false,
+    "brews": -1,
+    "training": {}
+   }
+  },
+  "outpost": {
+   "save": {
+    "tutorialDone": true,
+    "cash": 3200,
+    "kills": 85,
+    "goal": 3,
+    "goalKills": 4,
+    "weapon": "longsword",
+    "daily": {
+     "day": 20813,
+     "quests": [
+      {
+       "id": "kills",
+       "n": 14
+      },
+      {
+       "id": "armies",
+       "n": 1
+      },
+      {
+       "id": "trophies",
+       "n": 0
+      }
+     ],
+     "chest": 1,
+     "chestDay": 20813
+    },
+    "baseLevel": 1,
+    "clones": [
+     "clone",
+     "boxer",
+     "tall"
+    ],
+    "machines": [
+     "boxer",
+     "tall",
+     ""
+    ],
+    "cauldron": true,
+    "brews": 2,
+    "training": {
+     "boxer": 2
+    },
+    "username": "Tester",
+    "settings": {
+     "music": 0.6,
+     "sfx": 0.8,
+     "quality": "auto"
+    },
+    "playtime": 900,
+    "videoProgress": 1,
+    "updatedAt": "2026-12-26T11:00:00.000Z"
+   },
+   "room": {
+    "v": 2,
+    "tutorialDone": true,
+    "cash": 3200,
+    "kills": 85,
+    "goal": 3,
+    "goalKills": 4,
+    "weapon": "longsword",
+    "daily": {
+     "day": 20813,
+     "quests": [
+      {
+       "id": "kills",
+       "n": 14
+      },
+      {
+       "id": "armies",
+       "n": 1
+      },
+      {
+       "id": "trophies",
+       "n": 0
+      }
+     ],
+     "chest": 1,
+     "chestDay": 20813
+    },
+    "baseLevel": 1,
+    "clones": [
+     "clone",
+     "boxer",
+     "tall"
+    ],
+    "machines": [
+     "boxer",
+     "tall",
+     ""
+    ],
+    "cauldron": true,
+    "brews": 2,
+    "training": {
+     "boxer": 2
+    }
+   },
+   "solo": {
+    "v": 2,
+    "tutorialDone": true,
+    "cash": 3200,
+    "kills": 85,
+    "goal": 3,
+    "goalKills": 4,
+    "weapon": "longsword",
+    "baseLevel": 1,
+    "clones": [
+     "clone",
+     "boxer",
+     "tall"
+    ],
+    "machines": [
+     "boxer",
+     "tall",
+     ""
+    ],
+    "cauldron": true,
+    "brews": 2,
+    "training": {
+     "boxer": 2
+    }
+   }
+  },
+  "fort": {
+   "save": {
+    "tutorialDone": true,
+    "cash": 11250,
+    "kills": 640,
+    "goal": 9,
+    "goalKills": 12,
+    "weapon": "katana",
+    "daily": {
+     "day": 20813,
+     "quests": [
+      {
+       "id": "kills",
+       "n": 0
+      },
+      {
+       "id": "armies",
+       "n": 0
+      },
+      {
+       "id": "trophies",
+       "n": 0
+      }
+     ],
+     "chest": 0,
+     "chestDay": -1
+    },
+    "baseLevel": 2,
+    "clones": [
+     "clone",
+     "boxer",
+     "tall",
+     "sumo",
+     "spearman"
+    ],
+    "machines": [
+     "sumo",
+     "spearman",
+     "tall"
+    ],
+    "cauldron": true,
+    "brews": -1,
+    "training": {
+     "sumo": 4,
+     "spearman": 1
+    },
+    "username": "Tester",
+    "settings": {
+     "music": 0.6,
+     "sfx": 0.8,
+     "quality": "auto"
+    },
+    "playtime": 4200,
+    "videoProgress": 1,
+    "updatedAt": "2026-12-26T11:00:00.000Z"
+   },
+   "room": {
+    "v": 2,
+    "tutorialDone": true,
+    "cash": 11250,
+    "kills": 640,
+    "goal": 9,
+    "goalKills": 12,
+    "weapon": "katana",
+    "daily": {
+     "day": 20813,
+     "quests": [
+      {
+       "id": "kills",
+       "n": 0
+      },
+      {
+       "id": "armies",
+       "n": 0
+      },
+      {
+       "id": "trophies",
+       "n": 0
+      }
+     ],
+     "chest": 0,
+     "chestDay": -1
+    },
+    "baseLevel": 2,
+    "clones": [
+     "clone",
+     "boxer",
+     "tall",
+     "sumo",
+     "spearman"
+    ],
+    "machines": [
+     "sumo",
+     "spearman",
+     "tall"
+    ],
+    "cauldron": true,
+    "brews": -1,
+    "training": {
+     "sumo": 4,
+     "spearman": 1
+    }
+   },
+   "solo": {
+    "v": 2,
+    "tutorialDone": true,
+    "cash": 11250,
+    "kills": 640,
+    "goal": 9,
+    "goalKills": 12,
+    "weapon": "katana",
+    "baseLevel": 2,
+    "clones": [
+     "clone",
+     "boxer",
+     "tall",
+     "sumo",
+     "spearman"
+    ],
+    "machines": [
+     "sumo",
+     "spearman",
+     "tall"
+    ],
+    "cauldron": true,
+    "brews": -1,
+    "training": {
+     "sumo": 4,
+     "spearman": 1
+    }
+   }
+  },
+  "fortress-everything": {
+   "save": {
+    "tutorialDone": true,
+    "cash": 250000,
+    "kills": 5400,
+    "goal": 27,
+    "goalKills": 30,
+    "weapon": "katana",
+    "daily": {
+     "day": 20813,
+     "quests": [
+      {
+       "id": "finishes",
+       "n": 0
+      },
+      {
+       "id": "revives",
+       "n": 0
+      },
+      {
+       "id": "sprees",
+       "n": 0
+      }
+     ],
+     "chest": 7,
+     "chestDay": 20812
+    },
+    "baseLevel": 3,
+    "clones": [
+     "clone",
+     "boxer",
+     "tall",
+     "sumo",
+     "spearman",
+     "dwarf",
+     "medic"
+    ],
+    "machines": [
+     "sumo",
+     "medic",
+     "dwarf"
+    ],
+    "cauldron": true,
+    "brews": -1,
+    "training": {
+     "clone": 10,
+     "boxer": 10,
+     "tall": 10,
+     "sumo": 10,
+     "spearman": 10,
+     "dwarf": 10,
+     "medic": 10
+    },
+    "username": "Tester",
+    "settings": {
+     "music": 0.6,
+     "sfx": 0.8,
+     "quality": "auto"
+    },
+    "playtime": 40000,
+    "videoProgress": 1,
+    "updatedAt": "2026-12-26T11:00:00.000Z"
+   },
+   "room": {
+    "v": 2,
+    "tutorialDone": true,
+    "cash": 250000,
+    "kills": 5400,
+    "goal": 27,
+    "goalKills": 30,
+    "weapon": "katana",
+    "daily": {
+     "day": 20813,
+     "quests": [
+      {
+       "id": "finishes",
+       "n": 0
+      },
+      {
+       "id": "revives",
+       "n": 0
+      },
+      {
+       "id": "sprees",
+       "n": 0
+      }
+     ],
+     "chest": 7,
+     "chestDay": 20812
+    },
+    "baseLevel": 3,
+    "clones": [
+     "clone",
+     "boxer",
+     "tall",
+     "sumo",
+     "spearman",
+     "dwarf",
+     "medic"
+    ],
+    "machines": [
+     "sumo",
+     "medic",
+     "dwarf"
+    ],
+    "cauldron": true,
+    "brews": -1,
+    "training": {
+     "clone": 10,
+     "boxer": 10,
+     "tall": 10,
+     "sumo": 10,
+     "spearman": 10,
+     "dwarf": 10,
+     "medic": 10
+    }
+   },
+   "solo": {
+    "v": 2,
+    "tutorialDone": true,
+    "cash": 250000,
+    "kills": 5400,
+    "goal": 27,
+    "goalKills": 30,
+    "weapon": "katana",
+    "baseLevel": 3,
+    "clones": [
+     "clone",
+     "boxer",
+     "tall",
+     "sumo",
+     "spearman",
+     "dwarf",
+     "medic"
+    ],
+    "machines": [
+     "sumo",
+     "medic",
+     "dwarf"
+    ],
+    "cauldron": true,
+    "brews": -1,
+    "training": {
+     "clone": 10,
+     "boxer": 10,
+     "tall": 10,
+     "sumo": 10,
+     "spearman": 10,
+     "dwarf": 10,
+     "medic": 10
+    }
+   }
+  },
+  "guest": {
+   "save": {
+    "tutorialDone": true,
+    "cash": 1840,
+    "kills": 51,
+    "goal": 2,
+    "goalKills": 6,
+    "weapon": "longsword",
+    "daily": {
+     "day": 20813,
+     "quests": [
+      {
+       "id": "kills",
+       "n": 0
+      },
+      {
+       "id": "armies",
+       "n": 0
+      },
+      {
+       "id": "trophies",
+       "n": 0
+      }
+     ],
+     "chest": 0,
+     "chestDay": -1
+    },
+    "baseLevel": 1,
+    "clones": [
+     "clone",
+     "boxer",
+     "sumo"
+    ],
+    "machines": [
+     "sumo",
+     "boxer",
+     ""
+    ],
+    "cauldron": true,
+    "brews": 4,
+    "training": {},
+    "username": "Tester",
+    "settings": {
+     "music": 0.6,
+     "sfx": 0.8,
+     "quality": "auto"
+    },
+    "playtime": 700,
+    "videoProgress": 1,
+    "updatedAt": "2026-12-26T11:00:00.000Z"
+   },
+   "room": {
+    "v": 2,
+    "tutorialDone": true,
+    "cash": 1840,
+    "kills": 51,
+    "goal": 2,
+    "goalKills": 6,
+    "weapon": "longsword",
+    "daily": {
+     "day": 20813,
+     "quests": [
+      {
+       "id": "kills",
+       "n": 0
+      },
+      {
+       "id": "armies",
+       "n": 0
+      },
+      {
+       "id": "trophies",
+       "n": 0
+      }
+     ],
+     "chest": 0,
+     "chestDay": -1
+    },
+    "baseLevel": 1,
+    "clones": [
+     "clone",
+     "boxer",
+     "sumo"
+    ],
+    "machines": [
+     "sumo",
+     "boxer",
+     ""
+    ],
+    "cauldron": true,
+    "brews": 4,
+    "training": {}
+   },
+   "solo": {
+    "v": 2,
+    "tutorialDone": true,
+    "cash": 1840,
+    "kills": 51,
+    "goal": 2,
+    "goalKills": 6,
+    "weapon": "longsword",
+    "baseLevel": 1,
+    "clones": [
+     "clone",
+     "boxer",
+     "sumo"
+    ],
+    "machines": [
+     "sumo",
+     "boxer",
+     ""
+    ],
+    "cauldron": true,
+    "brews": 4,
+    "training": {}
+   }
+  },
+  "before-base-levels": {
+   "save": {
+    "v": 1,
+    "tutorialDone": true,
+    "cash": 7340,
+    "kills": 212,
+    "goal": 6,
+    "goalKills": 3,
+    "weapon": "katana",
+    "username": "Oldie",
+    "playtime": 5100,
+    "videoProgress": 0,
+    "settings": {
+     "music": 0.5
+    },
+    "updatedAt": "2025-11-20T10:00:00.000Z"
+   },
+   "room": {
+    "v": 2,
+    "tutorialDone": true,
+    "cash": 7340,
+    "kills": 212,
+    "goal": 6,
+    "goalKills": 0,
+    "weapon": "katana",
+    "daily": {
+     "day": 20813,
+     "quests": [
+      {
+       "id": "kills",
+       "n": 0
+      },
+      {
+       "id": "armies",
+       "n": 0
+      },
+      {
+       "id": "trophies",
+       "n": 0
+      }
+     ],
+     "chest": 0,
+     "chestDay": -1
+    },
+    "baseLevel": 0,
+    "clones": [
+     "clone"
+    ],
+    "machines": [
+     "clone",
+     "",
+     ""
+    ],
+    "cauldron": false,
+    "brews": -1,
+    "training": {}
+   },
+   "solo": {
+    "v": 2,
+    "tutorialDone": true,
+    "cash": 7340,
+    "kills": 212,
+    "goal": 6,
+    "goalKills": 0,
+    "weapon": "katana",
+    "baseLevel": 0,
+    "clones": [
+     "clone"
+    ],
+    "machines": [
+     "clone",
+     "",
+     ""
+    ],
+    "cauldron": false,
+    "brews": -1,
+    "training": {}
+   }
+  }
+ }
+}

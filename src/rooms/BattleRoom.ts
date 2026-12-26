@@ -1,7 +1,7 @@
 // One shared battlefield: five bases, one per player, bots on the rest. The server runs the
 // game's own simulation (src/game, copied from the frontend) and streams it 20 times a second.
 // Players move themselves (bounded here); everything else is decided on this side.
-import { Room, type Client } from "colyseus";
+import { Room, ServerError, type Client } from "colyseus";
 import { AVATAR_MAX_LEN, NAME_MAX, PRIVATE_EMPTY_MS, REPORT_EVERY_MS, ROOM_MAX_CLIENTS, SAVE_EVERY_MS, SNAPSHOT_EVERY, VIDEO_ITEM } from "../constants.js";
 import { claimGuestSave, getPlayers, type PlayerDoc } from "../db.js";
 import { knobs, report, startPlatform, verifyAd, verifyToken, type Identity, type Report } from "../bloxity.js";
@@ -12,6 +12,9 @@ import { assignClone, buyClone, evolve, nearBoard, trainClone, trainingCode } fr
 import { dayOf, loadDaily } from "../game/sim/daily.js";
 import { BOT_NAMES, MpDirector } from "../game/sim/mpdirector.js";
 import { copyEvent, encodeSnapshot } from "../game/sim/protocol.js";
+import { switches, switchesRev } from "../game/sim/switches.js";
+import { GAME_VERSION, VERSION_REFUSED, refuseVersion } from "../game/sim/version.js";
+import { startSwitches } from "../switches.js";
 
 interface Session {
   seat: number;
@@ -48,6 +51,8 @@ type Progress = Partial<PlayerDoc>;
 const look = (v: unknown) => (typeof v === "string" && v.length <= AVATAR_MAX_LEN ? v : "");
 
 export class BattleRoom extends Room {
+  // Pages from before the version check (no number) are refused only in production; see version.js.
+  static strictVersion = process.env.NODE_ENV === "production";
   maxClients = ROOM_MAX_CLIENTS;
   sim: any;
   mp: any;
@@ -57,6 +62,7 @@ export class BattleRoom extends Room {
   private steps = 0;
   private isPrivate = false;
   private emptyTimer: { clear(): void } | null = null;
+  private switchesRev = switchesRev();
 
   messages = {
     // Sent once the client is listening: it gets the current state of the room.
@@ -237,8 +243,16 @@ export class BattleRoom extends Room {
     },
   };
 
+  // A page from another build is turned away before it takes a seat, so its stored save is untouched;
+  // it reloads and joins as the new build.
+  onAuth(_client: Client, options: any) {
+    if (refuseVersion(options?.v, BattleRoom.strictVersion)) throw new ServerError(VERSION_REFUSED, `update:${GAME_VERSION}`);
+    return true;
+  }
+
   onCreate(options?: { private?: boolean }) {
     startPlatform();
+    startSwitches();
     this.sim = new Sim({ seed: (Math.random() * 1e9) | 0 });
     this.mp = new MpDirector(this.sim);
     this.sim.eventCount = 0;
@@ -275,6 +289,10 @@ export class BattleRoom extends Room {
     this.acc = Math.min(this.acc + ms / 1000, SIM.step * 8);
     sim.cashMult = knobs.cashMultiplier;
     AI.brawlers = knobs.brawlers;
+    if (this.switchesRev !== switchesRev()) {
+      this.switchesRev = switchesRev();
+      this.broadcast("switches", switches);
+    }
     while (this.acc >= SIM.step) {
       this.acc -= SIM.step;
       sim.step(SIM.step);
@@ -316,7 +334,7 @@ export class BattleRoom extends Room {
   }
 
   private welcome(client: Client, s: Session) {
-    client.send("welcome", { seat: s.seat, videoProgress: s.videoProgress, settings: s.settings, resume: s.resume });
+    client.send("welcome", { seat: s.seat, videoProgress: s.videoProgress, settings: s.settings, resume: s.resume, version: GAME_VERSION, switches });
   }
 
   // Who this is according to Bloxity; null = a guest. Outside production a local test id stands in
