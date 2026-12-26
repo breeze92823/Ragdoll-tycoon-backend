@@ -1,10 +1,12 @@
 // The rules around the fighting in a shared room (server only). Five bases, one seat each: a seat
 // is a player or a bot, and a player may take over or hand back a base at any moment. Rewards and
 // goals are the single-player ones (director.js), kept per seat.
-import { ECONOMY, KINDS, MACHINE, NEWCOMER, PLAYER_HP, ROOM_BOTS, SHIELD, TEAMS, WEAPONS, WORLD } from '../config.js'
+import { CLONE_TYPES, ECONOMY, KINDS, MACHINE, NEWCOMER, PLAYER_HP, ROOM_BOTS, SHIELD, SPREES, TEAMS, WEAPONS, WORLD } from '../config.js'
 import { BASES, localU, localV, regionOf, worldX, worldZ } from './layout.js'
 import { STAGE } from './director.js'
-import { buildCauldron, clearBase, guideStage, isGuide, levelOf, loadBase, onCauldronPad, packBase, setBotBase, usedCapacity } from './base.js'
+import { chestPay, chestReady, countQuests, dayOf, loadDaily, newDay, questPay } from './daily.js'
+import { DAILY } from '../config.js'
+import { buildCauldron, clearBase, guideStage, isGuide, levelOf, loadBase, nearChest, onCauldronPad, packBase, setBotBase, usedCapacity } from './base.js'
 import { countGoal, goalProgress, killKinds, settleDeath, updateCrown } from './rewards.js'
 import { LIFE } from '../config.js'
 
@@ -19,6 +21,7 @@ export class MpDirector {
     this.tutorialDone = true // the tutorial is played before joining; bots never wait for it
     this.stage = STAGE.GOALS
     this.seats = TEAMS.map(() => null)
+    this.now = () => Date.now() // the server's clock, for the daily chest and quests
     this.room = '' // the players' levels the bots last settled on
     this.botCheckT = 0
     this.botsAt = 0 // sim time of the next bot level change
@@ -126,6 +129,9 @@ export class MpDirector {
       shieldT: 0, // s of grace left
       gate: 'closing', // -> 'closed' until the first clone -> '' (the owner's business)
       earned: { kills: 0, cash: 0 }, // gained in this room, for stats and badges
+      daily: loadDaily(save?.daily, dayOf(this.now()), sim.rng),
+      dailyT: 0,
+      member: false, // signed in with a save: the room says so. Only they get the daily chest.
     }
     this.seats[i] = s
     Object.assign(sim.teams[i], { name, cash: built ? count(save.cash) : ECONOMY.startCash, kills: count(save?.kills) })
@@ -195,7 +201,44 @@ export class MpDirector {
     const s = this.seats[i]
     const t = this.sim.teams[i]
     const h = this.sim.fighters[t.hero]
-    return { v: 2, tutorialDone: this.sim.machines[i][0].built, cash: t.cash, kills: t.kills, goal: s.goal, goalKills: s.goalKills, weapon: h.weapon, ...packBase(this.sim, i) }
+    return { v: 2, tutorialDone: this.sim.machines[i][0].built, cash: t.cash, kills: t.kills, goal: s.goal, goalKills: s.goalKills, weapon: h.weapon, daily: structuredClone(s.daily), ...packBase(this.sim, i) }
+  }
+
+  // --- Daily chest and quests --------------------------------------------------------------------
+  // They start once the first steps are done.
+  dailyOn(i) {
+    return this.seats[i]?.stage === STAGE.GOALS
+  }
+  // What the player's page shows, null before that.
+  dailyView(i) {
+    if (!this.dailyOn(i)) return null
+    const { daily: d, member } = this.seats[i]
+    return { quests: d.quests, chest: d.chest % DAILY.chest.length, ready: member && chestReady(d, dayOf(this.now())), member }
+  }
+  updateDaily(i, s, dt) {
+    if ((s.dailyT -= dt) > 0) return
+    s.dailyT = 0.5
+    newDay(s.daily, dayOf(this.now()), this.sim.rng)
+    // Full: no machine's clone would still fit (a Sumo may leave one place over).
+    const free = this.sim.teams[i].capacity - usedCapacity(this.sim, i)
+    if (!this.sim.machines[i].some((m) => m.type && CLONE_TYPES[m.type].capacity <= free)) this.quest(i, ['armies'])
+  }
+  quest(i, kinds) {
+    if (!this.dailyOn(i)) return
+    const each = questPay(this.sim.teams[i].level)
+    for (const id of countQuests(this.seats[i].daily, kinds)) this.sim.priv(i, { type: 'quest', text: id, v: this.pay(i, id === 'all' ? each * DAILY.all : each) })
+  }
+  // '' when opened, or the reason it was refused.
+  openChest(i) {
+    const s = this.seats[i]
+    if (!this.dailyOn(i)) return 'early'
+    if (!s.member) return 'guest'
+    const today = dayOf(this.now())
+    if (!chestReady(s.daily, today)) return 'opened'
+    if (!nearChest(this.sim.fighters[this.sim.teams[i].hero], 1.2)) return 'far'
+    s.daily.chestDay = today
+    this.sim.priv(i, { type: 'chest', v: this.pay(i, chestPay(s.daily.chest++)) })
+    return ''
   }
 
   update(dt) {
@@ -206,6 +249,7 @@ export class MpDirector {
       if (!s) continue
       s.stageT += dt
       this.updateShield(i, s, dt)
+      this.updateDaily(i, s, dt)
       if (s.streakT > 0 && (s.streakT -= dt) <= 0) {
         s.streak = 1
         sim.priv(i, { type: 'streak', v: 1 })
@@ -251,6 +295,7 @@ export class MpDirector {
       if (s) sim.priv(team, { type: 'bonus', x: t.x, y: 1, z: t.z, v: this.gain(team, v), text })
       else tm.cash += v
     }
+    if (bonuses.length) this.quest(team, ['trophies'])
     if (byHero) tm.kills++
     const bonus = levelOf(tm).killBonus
     if (!s) {
@@ -272,13 +317,18 @@ export class MpDirector {
     sim.priv(team, { type: 'streak', v: s.streak })
     sim.priv(team, { type: 'cash', a: t.id, x: t.x, y: 1, z: t.z, v: cash, flag: true })
     this.count(team, killKinds(t, byHero, finished))
+    if (s.multi === 3) this.quest(team, ['triples'])
+    if (tm.spree === SPREES[0]) this.quest(team, ['sprees'])
   }
   // Pays a player, with the room's cash event applied. Returns the amount.
   gain(i, v) {
-    const c = Math.round(v * this.sim.cashMult)
-    this.sim.teams[i].cash += c
-    this.seats[i].earned.cash += c
-    return c
+    return this.pay(i, Math.round(v * this.sim.cashMult))
+  }
+  // The same without the event: daily rewards are always what the list says.
+  pay(i, v) {
+    this.sim.teams[i].cash += v
+    this.seats[i].earned.cash += v
+    return v
   }
 
   // Something other than a kill that may count toward a player's goal: 'revives', 'mutants'.
@@ -289,6 +339,7 @@ export class MpDirector {
     const { sim } = this
     const s = this.seats[i]
     if (!s || !this.open(i)) return
+    this.quest(i, kinds)
     const p = sim.fighters[sim.teams[i].hero]
     const won = countGoal(s, kinds, p.weapon)
     if (!won) return

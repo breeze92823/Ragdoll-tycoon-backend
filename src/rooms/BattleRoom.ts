@@ -9,6 +9,7 @@ import { newTicket, park, take, track } from "../resume.js";
 import { AI, ECONOMY, SIM, WORLD } from "../game/config.js";
 import { Sim } from "../game/sim/sim.js";
 import { assignClone, buyClone, evolve, nearBoard, trainClone, trainingCode } from "../game/sim/base.js";
+import { dayOf, loadDaily } from "../game/sim/daily.js";
 import { BOT_NAMES, MpDirector } from "../game/sim/mpdirector.js";
 import { copyEvent, encodeSnapshot } from "../game/sim/protocol.js";
 
@@ -82,7 +83,7 @@ export class BattleRoom extends Room {
         if (!current()) return;
         void report(stats);
         Object.assign(s, { account: "", userId: "", chatId: "", name: this.nameOf(null, m), playtime: 0, videoProgress: 0, joinedAt: Date.now() });
-        this.mp.join(s.seat, null, s.name);
+        this.seat(s, null);
       }
       if (who && s.account !== id) {
         const { doc, stored } = await this.load(who);
@@ -93,8 +94,14 @@ export class BattleRoom extends Room {
         // An account without progress keeps what was just played here as a guest.
         if (doc?.tutorialDone) {
           s.videoProgress = doc.videoProgress ?? 0;
-          this.mp.join(s.seat, doc, s.name);
-        } else this.sim.teams[s.seat].name = s.name;
+          this.seat(s, doc);
+        } else {
+          this.sim.teams[s.seat].name = s.name;
+          const seat = this.mp.seats[s.seat];
+          seat.member = !!s.userId;
+          // Restarted today: what was already collected stays collected.
+          if (doc?.daily) seat.daily = loadDaily(doc.daily, dayOf(this.mp.now()), this.sim.rng);
+        }
         void this.save(s);
       }
       s.avatar = look(m?.avatar);
@@ -153,6 +160,13 @@ export class BattleRoom extends Room {
       const h = this.hero(client);
       if (h) this.answer(client, "assigned", assignClone(this.sim, h.team, m?.slot, m?.type));
     },
+    // The daily chest, stored at once.
+    chest: (client: Client) => {
+      const s = this.sessions.get(client.sessionId);
+      if (!s?.ready || this.mp.openChest(s.seat)) return;
+      this.sendTeams(client);
+      void this.save(s);
+    },
     home: (client: Client) => {
       const h = this.hero(client);
       if (!h) return;
@@ -171,7 +185,7 @@ export class BattleRoom extends Room {
     reset: async (client: Client): Promise<void> => {
       const s = this.sessions.get(client.sessionId);
       if (!s?.ready) return;
-      this.mp.join(s.seat, null, s.name);
+      this.seat(s, { daily: this.mp.serialize(s.seat).daily }); // today's chest and quests are not handed out twice
       s.videoProgress = 0;
       await this.save(s);
       client.send("reset");
@@ -239,6 +253,12 @@ export class BattleRoom extends Room {
     this.clock.setInterval(() => { void report(this.reports()); }, REPORT_EVERY_MS);
   }
 
+  // Puts a player's progress on their seat.
+  private seat(s: Session, save: Progress | null) {
+    this.mp.join(s.seat, save, s.name);
+    this.mp.seats[s.seat].member = !!s.userId;
+  }
+
   private hero(client: Client) {
     const s = this.sessions.get(client.sessionId);
     return s?.ready ? this.sim.fighters[this.sim.teams[s.seat].hero] : null;
@@ -282,7 +302,7 @@ export class BattleRoom extends Room {
       const s = this.sessions.get(c.sessionId);
       if (!s?.ready) continue;
       const me = this.mp.seats[s.seat];
-      c.send("teams", { teams, training, me: { stage: me.stage, goal: me.goal, goalKills: me.goalKills, owned: this.sim.teams[s.seat].owned } });
+      c.send("teams", { teams, training, me: { stage: me.stage, goal: me.goal, goalKills: me.goalKills, owned: this.sim.teams[s.seat].owned, daily: this.mp.dailyView(s.seat) } });
     }
   }
 
@@ -376,7 +396,7 @@ export class BattleRoom extends Room {
     s.playtime = doc?.playtime ?? save?.playtime ?? 0;
     s.videoProgress = save?.videoProgress ?? doc?.videoProgress ?? 0;
     s.settings = { ...settings(doc?.settings), ...settings(options?.settings) };
-    this.mp.join(s.seat, save, s.name);
+    this.seat(s, { ...save, daily: save?.daily ?? doc?.daily });
     this.track(s);
     s.ready = true;
     if (claimed) void this.save(s);

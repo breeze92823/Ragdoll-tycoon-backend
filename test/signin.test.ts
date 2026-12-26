@@ -4,7 +4,8 @@ import type { ColyseusTestServer } from "@colyseus/testing";
 
 import type appConfig from "../src/app.config.js";
 import { __setPlayersForTest } from "../src/db.js";
-import { ECONOMY } from "../src/game/config.js";
+import { DAILY, ECONOMY } from "../src/game/config.js";
+import { BASES, worldX, worldZ } from "../src/game/sim/layout.js";
 import { testServer } from "./server.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -74,6 +75,74 @@ describe("sign-in and progress", () => {
     docs.delete("ann"); // the server stopped before the copy was stored
     const again = await join({ token: "t-ann" });
     assert.strictEqual(again.room.sim.teams[0].cash, 700, "the same account may ask again");
+  });
+
+  const atChest = (room: any) => {
+    const h = room.sim.fighters[room.sim.teams[0].hero];
+    h.report = null;
+    h.x = h.px = worldX(BASES[0], 9.6, 10);
+    h.z = h.pz = worldZ(BASES[0], 9.6, 10);
+  };
+
+  it("opens the daily chest once a day for an account, stores it, and never for a guest", async () => {
+    docs.set("ann", { _id: "ann", ...PROGRESS });
+    account("ann");
+    const a = await join({ token: "t-ann" });
+    await sleep(300);
+    assert.deepStrictEqual([a.got.teams.me.daily.ready, a.got.teams.me.daily.member, a.got.teams.me.daily.quests.length], [true, true, 3]);
+    a.c.send("chest");
+    await sleep(80);
+    assert.strictEqual(a.room.sim.teams[0].cash, 700, "not from across the base");
+    atChest(a.room);
+    a.c.send("chest");
+    a.c.send("chest");
+    await sleep(150);
+    assert.strictEqual(a.room.sim.teams[0].cash, 700 + DAILY.chest[0], "paid once");
+    assert.strictEqual(a.got.teams.me.daily.ready, false);
+    assert.strictEqual(docs.get("ann").cash, 700 + DAILY.chest[0], "stored at once, with the cash");
+    assert.strictEqual(docs.get("ann").daily.chest, 1);
+    const quests = docs.get("ann").daily.quests.map((q: any) => q.id);
+    await a.c.leave();
+    await sleep(120);
+    const b = await join({ token: "t-ann" });
+    await sleep(300);
+    assert.strictEqual(b.got.teams.me.daily.ready, false, "not again by coming back");
+    assert.deepStrictEqual(b.got.teams.me.daily.quests.map((q: any) => q.id), quests, "the same quests all day");
+    const g = await join({ tutorialDone: true });
+    g.room.mp.join(0, { ...PROGRESS }, "Guest");
+    atChest(g.room);
+    g.c.send("chest");
+    await sleep(400);
+    assert.strictEqual(g.room.sim.teams[0].cash, 700);
+    assert.deepStrictEqual([g.got.teams.me.daily.ready, g.got.teams.me.daily.member, g.got.teams.me.daily.quests.length], [false, false, 3], "a guest has quests, but no chest");
+  });
+
+  it("keeps today's chest and quests through a restart, and through signing in after one", async () => {
+    docs.set("ann", { _id: "ann", ...PROGRESS });
+    account("ann");
+    const a = await join({ token: "t-ann" });
+    atChest(a.room);
+    a.c.send("chest");
+    a.room.mp.seats[0].daily.quests[0].n = 3;
+    await sleep(100);
+    const before = structuredClone(a.room.mp.seats[0].daily);
+    a.c.send("reset");
+    await sleep(150);
+    assert.deepStrictEqual(a.room.mp.seats[0].daily, before);
+    assert.deepStrictEqual(docs.get("ann").daily, before);
+    assert.strictEqual(docs.get("ann").tutorialDone, false);
+    await a.c.leave();
+    await sleep(120);
+    const b = await join({ token: "t-ann", tutorialDone: true }); // the opening fight was won offline meanwhile
+    assert.deepStrictEqual(b.room.mp.seats[0].daily, before);
+    await b.c.leave();
+    await sleep(120);
+    docs.get("ann").tutorialDone = false;
+    const g = await join({ tutorialDone: true });
+    g.c.send("auth", { token: "t-ann" });
+    await sleep(150);
+    assert.deepStrictEqual(g.room.mp.seats[0].daily, before, "a guest who signs in takes on what the account collected");
+    assert.strictEqual(g.room.mp.seats[0].member, true);
   });
 
   it("leaves an account with progress, and the guest save, untouched", async () => {

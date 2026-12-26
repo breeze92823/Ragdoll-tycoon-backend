@@ -18,6 +18,11 @@ const GOAL_TEXT = {
   mutants: (n) => (n === 1 ? 'Get a mutant clone' : `Get ${n} mutant clones`),
   cloneKills: (n) => `Your clones: get ${n} kills`,
   finishes: (n) => `Finish ${n} downed enemies`,
+  // Daily quests only (daily.js)
+  armies: () => 'Fill your army',
+  triples: (n) => `Get ${n} triple kills`,
+  sprees: () => `Get ${SPREES[0]} kills without dying`,
+  trophies: () => 'Beat a Golden Brawler or the crown holder',
 }
 export const goalText = ({ kind, n }) => GOAL_TEXT[kind](n)
 

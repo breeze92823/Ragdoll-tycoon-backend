@@ -8,7 +8,7 @@ import { ACT, Fighter } from './fighter.js'
 import { clearBetween, collide } from './nav.js'
 import { AIController } from './ai.js'
 import { Director } from './director.js'
-import { clearBase, cloneName, nearBoard, checkEvolve, refreshBlocks, rollMutation, SLOTS, teamPadAt, trainingOf, TYPE_KEYS, usedCapacity } from './base.js'
+import { clearBase, cloneName, nearBoard, nearChest, checkEvolve, refreshBlocks, rollMutation, SLOTS, teamPadAt, trainingOf, TYPE_KEYS, usedCapacity } from './base.js'
 import { isGolden } from './rewards.js'
 
 const CELL = 4
@@ -879,7 +879,8 @@ export class Sim {
     if (kick) {
       out.type = 'kick'
       out.id = kick.id
-    } else if (nearBoard(p) && !checkEvolve(this, p.team)) out.type = 'evolve'
+    } else if (this.director.daily?.ready && nearChest(p)) out.type = 'chest'
+    else if (nearBoard(p) && !checkEvolve(this, p.team)) out.type = 'evolve'
     else if (teamPadAt(this, p) >= 0) out.type = 'team'
     else if (this.canUseGate(p)) out.type = this.gates[0].want ? 'gateClose' : 'gateOpen'
     return out

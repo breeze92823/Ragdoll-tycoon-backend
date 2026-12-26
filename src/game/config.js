@@ -31,7 +31,7 @@ export const WORLD = {
   machines: [{ u: 0, v: -9.6 }, { u: 5.2, v: -9.6 }, { u: -5.2, v: -9.6 }],
   teamPad: { dv: 3.15, half: 1.05 }, // the TEAM pad in front of each machine
   cauldron: { u: -10.9, v: 2.4, r: 1.5, stirrer: 1.9, padU: -7.7, padV: 2.4, padR: 1.15 },
-  chest: { u: 11.5, v: 11.4, r: 1.05 },
+  chest: { u: 11.5, v: 11.4, r: 1.05, reach: 2.7 }, // reach: how close to open the daily chest
   board: { u: -11.05, v: -11.05, half: 2.75 }, // stands diagonally across a back corner
   playerSpawn: { u: 0, v: -0.4 },
   heroSpawn: { u: 0, v: -4.6 },
@@ -223,6 +223,20 @@ export const BOUNTY = { min: 10, reward: 500 } // the longest spree wears the cr
 // A rare Brawler in the place of a plain one. hp, damage, speed, size: multiples of a Brawler's.
 // every: s from one's death to the next. grace: s in which bots leave it to the players.
 export const GOLDEN = { hp: 6, damage: 1.2, speed: 0.95, size: 1.35, reward: 500, every: [90, 150], grace: 20 }
+
+// Daily chest and quests (sim/daily.js), in server rooms. A day skipped costs nothing: the next chest
+// waits, and after the last the row starts again. Quests: one per group, { kind: how many }.
+// pay: per quest, by base level. all: finishing all three pays this many quests more.
+export const DAILY = {
+  chest: [500, 750, 1000, 1500, 2000, 2500, 5000],
+  quests: {
+    fight: { kills: 40, finishes: 12, heroes: 5 },
+    army: { cloneKills: 25, revives: 5, armies: 1 },
+    skill: { triples: 3, sprees: 1, trophies: 1 },
+  },
+  pay: [500, 1500, 2000, 2500],
+  all: 2,
+}
 
 // --- The player: original values of this project's base, do not retune ------------------
 // Avatar rig, animation, movement, camera and touch controls (avatar/, camera.js, input.js, touch.js).

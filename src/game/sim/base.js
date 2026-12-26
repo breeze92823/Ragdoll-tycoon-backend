@@ -205,6 +205,10 @@ export function nearBoard(f, range = 5.2) {
   return f.standing && regionOf(f.x, f.z) === f.team && from(f, WORLD.board.u, WORLD.board.v) < range
 }
 
+export function nearChest(f, slack = 0) {
+  return f.standing && regionOf(f.x, f.z) === f.team && from(f, WORLD.chest.u, WORLD.chest.v) < WORLD.chest.reach + slack
+}
+
 // --- Saving -------------------------------------------------------------------------------------
 export function packBase(sim, i) {
   const t = sim.teams[i]

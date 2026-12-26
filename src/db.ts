@@ -17,6 +17,7 @@ export interface PlayerDoc {
   cauldron?: boolean;
   brews?: number; // plain clones since the cauldron was built, -1 = the first mutant is out
   training?: Record<string, number>; // training level per clone type
+  daily?: { day: number; quests: { id: string; n: number }[]; chest: number; chestDay: number }; // days since 1970, UTC
   playtime?: number;
   videoProgress?: number;
   settings?: Record<string, number | string | boolean>;
